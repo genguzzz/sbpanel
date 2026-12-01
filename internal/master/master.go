@@ -189,6 +189,12 @@ func (m *Master) Run(ctx context.Context) error {
 	}
 	m.log.Printf("grpc on %s, web on http://%s, CA sha256 %s", gl.Addr(), wl.Addr(), m.CAFingerprint())
 	stop := make(chan struct{})
+	// rebuild every node's spec once: a new version may generate more (e.g. new policy fields)
+	// from the same data, and nodes only get a revision when it changes. Unchanged specs keep
+	// their revision, so this is a no-op for nodes that are up to date.
+	if changed := m.reconcile(); len(changed) > 0 {
+		m.log.Printf("startup: new spec revision for %d node(s)", len(changed))
+	}
 	go m.policyLoop(stop)
 	go m.metricsLoop(stop)
 	go m.certs.loop(stop)

@@ -18,6 +18,10 @@ from the release's section here (`tools/dist`); a tag without a section fails to
   device connected longest); the user's other inbounds are unaffected. The size is now optional, so
   a preset can cap devices only. The user drawer's Lines tab shows devices online against the cap.
 
+### Fixes
+- After the panel is upgraded or restarted, nodes get the settings the new version sends (such as
+  connection limits) right away, instead of only after the next change made in the panel.
+
 ### Changes
 - Device limits count an IPv6 /64 as one device, so a phone rotating through temporary IPv6
   addresses no longer uses up several slots. The users list counts online devices the same way.
