@@ -978,10 +978,11 @@ function LimitRow({ uid, l }: { uid: number; l: UserLimit }) {
         {l.exhausted && <Badge tone="bad">{t.exhausted}</Badge>}
         {l.override && <Badge tone="accent">{t.own}</Badge>}
         <span className="flex-1" />
-        <span className="text-[13px] tabular">{t.ofLimit(bytes(l.used), bytes(l.traffic_limit))}</span>
+        <span className="text-[13px] tabular">{l.traffic_limit ? t.ofLimit(bytes(l.used), bytes(l.traffic_limit)) : t.usedOnly(bytes(l.used))}</span>
       </div>
-      <Progress value={l.exhausted ? 100 : pct} />
+      {l.traffic_limit > 0 && <Progress value={l.exhausted ? 100 : pct} />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+        {l.device_limit > 0 && <span className={cx('tabular', l.devices_online >= l.device_limit && 'text-warn')}>{t.devicesNow(l.devices_online, l.device_limit)}</span>}
         <span>{l.period === 'month' ? t.resetsOn(date(l.next_reset)) : t.resetsCycle}</span>
         {l.override && <span>{t.def(bytes(l.default_limit))}</span>}
         <span className="flex-1" />
@@ -1025,7 +1026,7 @@ function SetLimits({ ids, isOpen, onClose, onSubmit }: { ids: number[]; isOpen: 
       {limits.data && limits.data.length === 0 ? <Empty title={t.noPresets} action={<a className="text-[13px] text-accent hover:underline" href={href('limits')}>{t.makePreset}</a>} /> : (
         <div className="flex flex-col gap-4">
           <Select label={t.preset} value={rid} onChange={setRid}
-            options={(limits.data ?? []).map((l) => ({ id: String(l.id), label: `${l.name} · ${bytes(l.traffic_limit)}` }))} />
+            options={(limits.data ?? []).map((l) => ({ id: String(l.id), label: `${l.name} · ${l.traffic_limit ? bytes(l.traffic_limit) : t.noSize}${l.device_limit ? ` · ${t.devicesPer(l.device_limit)}` : ''}` }))} />
           <Segmented label={t.preset} value={mode} onChange={setMode} options={[{ id: 'attach', label: t.doAttach }, { id: 'remove', label: t.doRemove }]} />
           {mode === 'attach' && <Field label={t.customOpt} value={size} onChange={setSize} inputMode="decimal" placeholder={sel ? String(+(sel.traffic_limit / GB).toFixed(2)) : ''}
             description={size.trim() && v > 0 ? `= ${bytes(v)}` : sel ? t.def(bytes(sel.traffic_limit)) : undefined} isInvalid={Number.isNaN(v)} errorMessage={t.limitBad} />}
@@ -1053,7 +1054,7 @@ function LimitPicker({ value, onChange }: { value: { id: number; size: string }[
             return (
               <div key={l.id} className="flex flex-col gap-1.5">
                 <Checkbox isSelected={!!cur} onChange={(on) => onChange(on ? [...value, { id: l.id, size: '' }] : value.filter((x) => x.id !== l.id))}>
-                  <span>{l.name}<span className="ml-2 text-xs text-muted">{bytes(l.traffic_limit)} · {l.period === 'month' ? t.monthly(l.reset_day) : t.withCycle}</span></span>
+                  <span>{l.name}<span className="ml-2 text-xs text-muted">{l.traffic_limit ? bytes(l.traffic_limit) : t.noSize}{l.device_limit > 0 && <> · {t.devicesPer(l.device_limit)}</>} · {l.period === 'month' ? t.monthly(l.reset_day) : t.withCycle}</span></span>
                 </Checkbox>
                 {cur && <div className="pl-6"><Field hideLabel label={t.formSize} value={cur.size} placeholder={`${t.formSize}: ${+(l.traffic_limit / GB).toFixed(2)} GB`} inputMode="decimal"
                   onChange={(s) => onChange(value.map((x) => (x.id === l.id ? { ...x, size: s } : x)))}

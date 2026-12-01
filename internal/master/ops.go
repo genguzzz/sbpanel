@@ -2,13 +2,17 @@ package master
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -191,7 +195,104 @@ func (m *Master) checkNodeQuota(t time.Time) {
 
 // ---------- device limits across nodes ----------
 
-// enforceDevices keeps each user's distinct online IPs (all nodes) within the limit.
+// deviceKey is what device limits count: the IPv4 address, or the /64 of an IPv6 one (a
+// device rotates through temporary addresses inside it). Kept in step with the node's.
+func deviceKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil || !a.Is6() || a.Is4In6() {
+		return ip
+	}
+	p, _ := a.Prefix(64)
+	return p.String()
+}
+
+// onlineByInbound is the live per-node snapshots as user id -> node -> inbound tag -> IPs.
+// Nodes too old to report inbounds list theirs under "".
+func (m *Master) onlineByInbound() map[int64]map[string]map[string][]string {
+	out := map[int64]map[string]map[string][]string{}
+	m.hub.mu.Lock()
+	sessions := make([]*session, 0, len(m.hub.sessions))
+	for _, s := range m.hub.sessions {
+		sessions = append(sessions, s)
+	}
+	m.hub.mu.Unlock()
+	for _, s := range sessions {
+		_, _, _, online := s.snapshot()
+		for _, u := range online {
+			id := parseUserID(u.User)
+			if out[id] == nil {
+				out[id] = map[string]map[string][]string{}
+			}
+			byIn := map[string][]string{}
+			for _, ii := range u.Inbounds {
+				byIn[ii.Inbound] = append(byIn[ii.Inbound], ii.Ips...)
+			}
+			if len(u.Inbounds) == 0 {
+				byIn[""] = u.Ips
+			}
+			out[id][s.nodeID] = byIn
+		}
+	}
+	return out
+}
+
+// deviceSet is one user's devices in a limit's scope: device key -> node -> raw IPs.
+type deviceSet map[string]map[string][]string
+
+func (d deviceSet) add(node, ip string) {
+	k := deviceKey(ip)
+	if d[k] == nil {
+		d[k] = map[string][]string{}
+	}
+	if !slices.Contains(d[k][node], ip) {
+		d[k][node] = append(d[k][node], ip)
+	}
+}
+
+// overLimit picks the devices beyond limit and returns them as node -> raw IPs to drop.
+// reject: the devices seen first keep access; kick_oldest: the newest do.
+func (m *Master) overLimit(uid int64, devs deviceSet, limit int, policy string) map[string][]string {
+	if len(devs) <= limit {
+		return nil
+	}
+	type seen struct {
+		key   string
+		first int64
+	}
+	ss := make([]seen, 0, len(devs))
+	for k, nodes := range devs {
+		f := int64(math.MaxInt64)
+		for node, ips := range nodes {
+			for _, ip := range ips {
+				var t sql.NullInt64
+				m.db.QueryRow(`SELECT first_seen FROM online_ip WHERE user_id=? AND node_id=? AND ip=?`, uid, node, ip).Scan(&t)
+				if t.Valid && t.Int64 < f {
+					f = t.Int64
+				}
+			}
+		}
+		ss = append(ss, seen{k, f})
+	}
+	sort.Slice(ss, func(i, j int) bool {
+		if ss[i].first != ss[j].first {
+			if policy == "kick_oldest" {
+				return ss[i].first > ss[j].first
+			}
+			return ss[i].first < ss[j].first
+		}
+		return ss[i].key < ss[j].key
+	})
+	byNode := map[string][]string{}
+	for _, s := range ss[limit:] {
+		for node, ips := range devs[s.key] {
+			byNode[node] = append(byNode[node], ips...)
+		}
+	}
+	return byNode
+}
+
+// enforceDevices keeps each user's devices (all nodes) within the user's device limit and
+// within the device limit of every traffic limit attached to them (on its inbounds).
 func (m *Master) enforceDevices() {
 	limits := map[int64]int{}
 	rows, err := m.db.Query(`SELECT id, device_limit FROM users WHERE device_limit>0`)
@@ -205,41 +306,88 @@ func (m *Master) enforceDevices() {
 		limits[id] = l
 	}
 	rows.Close()
-	if len(limits) == 0 {
+	type ruleCap struct {
+		id    int64
+		name  string
+		limit int
+		tags  map[string]map[string]bool // node -> inbound tags
+	}
+	userRules := map[int64][]*ruleCap{}
+	caps := map[int64]*ruleCap{}
+	if rows, err := m.db.Query(`SELECT r.id, r.name, r.device_limit, i.node_id, i.tag FROM traffic_rules r
+		JOIN traffic_rule_inbounds ri ON ri.rule_id=r.id JOIN inbounds i ON i.id=ri.inbound_id
+		WHERE r.enabled=1 AND r.device_limit>0`); err == nil {
+		for rows.Next() {
+			var c ruleCap
+			var node, tag string
+			rows.Scan(&c.id, &c.name, &c.limit, &node, &tag)
+			x := caps[c.id]
+			if x == nil {
+				c.tags = map[string]map[string]bool{}
+				x = &c
+				caps[c.id] = x
+			}
+			if x.tags[node] == nil {
+				x.tags[node] = map[string]bool{}
+			}
+			x.tags[node][tag] = true
+		}
+		rows.Close()
+	}
+	if len(caps) > 0 {
+		if rows, err := m.db.Query(`SELECT user_id, rule_id FROM user_rule_limits`); err == nil {
+			for rows.Next() {
+				var uid, rid int64
+				rows.Scan(&uid, &rid)
+				if c := caps[rid]; c != nil {
+					userRules[uid] = append(userRules[uid], c)
+				}
+			}
+			rows.Close()
+		}
+	}
+	if len(limits) == 0 && len(userRules) == 0 {
 		return
 	}
 	policy := settingOr(m.db, "device_policy", "reject")
-	for uid, ips := range m.onlineIPs() {
-		limit, ok := limits[uid]
-		if !ok || len(ips) <= limit {
-			continue
-		}
-		type seen struct {
-			ip, node string
-			first    int64
-		}
-		var ss []seen
-		for ip, node := range ips {
-			var f int64
-			m.db.QueryRow(`SELECT MIN(first_seen) FROM online_ip WHERE user_id=? AND ip=?`, uid, ip).Scan(&f)
-			ss = append(ss, seen{ip, node, f})
-		}
-		// reject: the earliest devices keep access; kick_oldest: the newest do
-		sort.Slice(ss, func(i, j int) bool {
-			if policy == "kick_oldest" {
-				return ss[i].first > ss[j].first
-			}
-			return ss[i].first < ss[j].first
-		})
-		byNode := map[string][]string{}
-		for _, s := range ss[limit:] {
-			byNode[s.node] = append(byNode[s.node], s.ip)
-		}
+	kick := func(uid int64, byNode map[string][]string, inbounds map[string]map[string]bool, what string) {
 		for node, ips := range byNode {
-			if s := m.hub.session(node); s != nil {
-				m.hub.trySend(s, &pb.MasterMsg{M: &pb.MasterMsg_KickIps{KickIps: &pb.KickIPs{User: strconv.FormatInt(uid, 10), Ips: ips}}})
+			k := &pb.KickIPs{User: strconv.FormatInt(uid, 10), Ips: ips}
+			for tag := range inbounds[node] {
+				k.Inbounds = append(k.Inbounds, tag)
 			}
-			m.eventOnce("device_limit", uid, node, strings.Join(ips, ","), 10*time.Minute)
+			sort.Strings(k.Inbounds)
+			if s := m.hub.session(node); s != nil {
+				m.hub.trySend(s, &pb.MasterMsg{M: &pb.MasterMsg_KickIps{KickIps: k}})
+			}
+			sort.Strings(ips)
+			m.eventOnce("device_limit", uid, node, what+strings.Join(ips, ","), 10*time.Minute)
+		}
+	}
+	for uid, nodes := range m.onlineByInbound() {
+		if limit, ok := limits[uid]; ok {
+			all := deviceSet{}
+			for node, byIn := range nodes {
+				for _, ips := range byIn {
+					for _, ip := range ips {
+						all.add(node, ip)
+					}
+				}
+			}
+			kick(uid, m.overLimit(uid, all, limit, policy), nil, "")
+		}
+		for _, c := range userRules[uid] {
+			in := deviceSet{}
+			for node, byIn := range nodes {
+				for tag, ips := range byIn {
+					if c.tags[node][tag] {
+						for _, ip := range ips {
+							in.add(node, ip)
+						}
+					}
+				}
+			}
+			kick(uid, m.overLimit(uid, in, c.limit, policy), c.tags, c.name+": ")
 		}
 	}
 }

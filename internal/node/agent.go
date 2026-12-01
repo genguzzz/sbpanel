@@ -451,8 +451,10 @@ func (a *Agent) session(ctx context.Context) error {
 			n := a.tracker.Kick(func(r *connRec) bool { return kick[r.user] })
 			a.log.Printf("kick %v: closed %d conns", m.Kick.Users, n)
 		case *pb.MasterMsg_KickIps:
-			ips := userSet(m.KickIps.Ips)
-			n := a.tracker.Kick(func(r *connRec) bool { return r.user == m.KickIps.User && ips[r.srcIP] })
+			ips, ins := userSet(m.KickIps.Ips), userSet(m.KickIps.Inbounds)
+			n := a.tracker.Kick(func(r *connRec) bool {
+				return r.user == m.KickIps.User && ips[r.srcIP] && (len(ins) == 0 || ins[r.inbound])
+			})
 			a.log.Printf("device limit: user %s, closed %d conns from %v", m.KickIps.User, n, m.KickIps.Ips)
 		case *pb.MasterMsg_CloseConns:
 			ids := map[uint64]bool{}
@@ -510,10 +512,19 @@ func (a *Agent) sendStatus(send func(*pb.NodeMsg) error) error {
 		return err
 	}
 	on := &pb.OnlineSnapshot{}
-	for u, ips := range a.tracker.Online() {
+	for u, byIn := range a.tracker.Online() {
 		ou := &pb.OnlineUser{User: u}
-		for ip := range ips {
-			ou.Ips = append(ou.Ips, ip)
+		all := map[string]bool{}
+		for in, ips := range byIn {
+			ii := &pb.InboundIPs{Inbound: in}
+			for ip := range ips {
+				ii.Ips = append(ii.Ips, ip)
+				if !all[ip] {
+					all[ip] = true
+					ou.Ips = append(ou.Ips, ip)
+				}
+			}
+			ou.Inbounds = append(ou.Inbounds, ii)
 		}
 		on.Users = append(on.Users, ou)
 	}

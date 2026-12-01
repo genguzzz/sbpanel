@@ -203,6 +203,8 @@ var migrations = []string{
 	`CREATE TABLE passkeys(id TEXT PRIMARY KEY, admin TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
 	  credential_json TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL DEFAULT 0);
 	CREATE INDEX passkeys_admin ON passkeys(admin)`,
+	// v16: a traffic limit may also cap the devices (source IPs) a user has on its inbounds
+	`ALTER TABLE traffic_rules ADD COLUMN device_limit INTEGER NOT NULL DEFAULT 0`,
 }
 
 func migrate(db *sql.DB) error {

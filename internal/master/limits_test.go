@@ -385,3 +385,88 @@ func TestTrafficLimitCleanupAndMigration(t *testing.T) {
 		t.Fatalf("migration backfill: %v", got)
 	}
 }
+
+// A traffic limit may cap devices only: it needs no size, never closes inbounds for traffic,
+// and reaches the node as a group device limit for attached users only.
+func TestTrafficLimitDeviceCap(t *testing.T) {
+	m, homeA, homeB, _ := limitsFixture(t)
+	if w := hcall(t, m.apiCreateLimit, "POST", "/api/limits", map[string]any{"name": "none", "inbound_ids": []int64{homeA}}); w.Code != 400 {
+		t.Fatalf("a limit with neither size nor devices: %d", w.Code)
+	}
+	w := hcall(t, m.apiCreateLimit, "POST", "/api/limits", map[string]any{"name": "home", "device_limit": 2, "inbound_ids": []int64{homeA, homeB}})
+	if w.Code != 200 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	var created struct{ ID int64 }
+	json.Unmarshal(w.Body.Bytes(), &created)
+	rid := itoa(int(created.ID))
+	if w := hcall(t, m.apiUpdateLimit, "PATCH", "/api/limits/"+rid, map[string]any{"device_limit": 0}, "id", rid); w.Code != 400 {
+		t.Fatalf("clearing the only cap: %d", w.Code)
+	}
+	m.db.Exec(`INSERT INTO user_rule_limits(user_id, rule_id, traffic_limit) VALUES(1,?,0)`, created.ID)
+	report(t, m, time.Now().Unix(), stat("1", "home-a", 1<<30, 1<<30))
+	if got := specUsers(t, m, "home-a"); !slices.Contains(got, "1") {
+		t.Fatalf("a device-only limit closed the inbound: %v", got)
+	}
+	spec, err := buildSpec(m.db, "n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var groups map[string]*pb.GroupDeviceLimit = map[string]*pb.GroupDeviceLimit{}
+	for _, p := range spec.Policies {
+		for _, g := range p.GroupLimits {
+			groups[p.User] = g
+		}
+	}
+	g := groups["1"]
+	if len(groups) != 1 || g == nil || g.DeviceLimit != 2 || strings.Join(g.Inbounds, ",") != "home-a,home-b" {
+		t.Fatalf("group limits in the spec: %v", groups)
+	}
+	ls, _ := m.loadLimits("")
+	if len(ls) != 1 || ls[0].DeviceLimit != 2 || ls[0].Limited != 0 {
+		t.Fatalf("listed: %+v", ls)
+	}
+}
+
+// Across nodes the master adds up a user's devices on a limit's inbounds and drops the newest
+// beyond the cap (reject policy) on those inbounds only; other inbounds don't count.
+func TestTrafficLimitDevicesAcrossNodes(t *testing.T) {
+	m, homeA, _, _ := limitsFixture(t)
+	seedNode(t, m, "n2")
+	r, _ := m.db.Exec(`INSERT INTO inbounds(node_id, tag, type, port, options_json, created_at) VALUES('n2','home-c','trojan',2004,'{}',?)`, now())
+	homeC, _ := r.LastInsertId()
+	m.db.Exec(`INSERT INTO traffic_rules(id, name, traffic_limit, device_limit, created_at) VALUES(5,'home',0,1,0)`)
+	m.db.Exec(`INSERT INTO traffic_rule_inbounds VALUES(5,?),(5,?)`, homeA, homeC)
+	m.db.Exec(`INSERT INTO user_rule_limits VALUES(1,5,0)`)
+	sess := func(node string, inbound string, ips ...string) *session {
+		s := &session{nodeID: node, send: make(chan *pb.MasterMsg, 8)}
+		s.online = []*pb.OnlineUser{{User: "1", Ips: ips, Inbounds: []*pb.InboundIPs{{Inbound: inbound, Ips: ips}}}}
+		m.hub.sessions[node] = s
+		for _, ip := range ips {
+			m.db.Exec(`INSERT INTO online_ip VALUES(1,?,?,?,?)`, node, ip, map[string]int64{"1.1.1.1": 100, "2.2.2.2": 200, "3.3.3.3": 50}[ip], now())
+		}
+		return s
+	}
+	s1 := sess("n1", "home-a", "1.1.1.1")
+	s2 := sess("n2", "home-c", "2.2.2.2")
+	m.enforceDevices()
+	if len(s1.send) != 0 || len(s2.send) != 1 {
+		t.Fatalf("kicks: n1=%d n2=%d", len(s1.send), len(s2.send))
+	}
+	k := (<-s2.send).GetKickIps()
+	if k.User != "1" || strings.Join(k.Ips, ",") != "2.2.2.2" || strings.Join(k.Inbounds, ",") != "home-c" {
+		t.Fatalf("kick: %v", k)
+	}
+	// the same devices on an inbound outside the limit are not counted
+	s2.online = []*pb.OnlineUser{{User: "1", Ips: []string{"2.2.2.2"}, Inbounds: []*pb.InboundIPs{{Inbound: "main-2", Ips: []string{"2.2.2.2"}}}}}
+	m.enforceDevices()
+	if len(s1.send)+len(s2.send) != 0 {
+		t.Fatal("kicked outside the limit's inbounds")
+	}
+	// the user's own device limit still counts every inbound
+	m.db.Exec(`UPDATE users SET device_limit=1 WHERE id=1`)
+	m.enforceDevices()
+	if k := (<-s2.send).GetKickIps(); k == nil || len(k.Inbounds) != 0 || strings.Join(k.Ips, ",") != "2.2.2.2" {
+		t.Fatalf("user-wide kick: %v", k)
+	}
+}

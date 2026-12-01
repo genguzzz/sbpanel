@@ -5,6 +5,19 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ## Unreleased
 
+### New
+- Traffic limits can cap devices: set "Devices per user" on a preset and each attached user may be
+  online from at most that many source IPs at once on its inbounds, counted across all nodes. A
+  new device over the cap is refused there (or, with the "kick oldest" device policy, replaces the
+  device connected longest); the user's other inbounds are unaffected. The size is now optional, so
+  a preset can cap devices only. The user drawer's Lines tab shows devices online against the cap.
+
+### Changes
+- Device limits count an IPv6 /64 as one device, so a phone rotating through temporary IPv6
+  addresses no longer uses up several slots. The users list counts online devices the same way.
+  Update nodes along with the panel: older nodes ignore preset device caps, and when the panel
+  trims excess devices across nodes they drop those IPs on every inbound, not just the preset's.
+
 ## v0.4.7 - 2026-11-27
 
 ### New

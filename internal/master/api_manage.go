@@ -606,6 +606,15 @@ func scanUser(s func(...any) error) (userOut, error) {
 	return u, err
 }
 
+// countDevices is how many devices (deviceKey) a set of online IPs is.
+func countDevices(ips map[string]string) int {
+	keys := map[string]bool{}
+	for ip := range ips {
+		keys[deviceKey(ip)] = true
+	}
+	return len(keys)
+}
+
 // onlineIPs merges live per-node snapshots into user id -> distinct ips.
 func (m *Master) onlineIPs() map[int64]map[string]string {
 	out := map[int64]map[string]string{}
@@ -660,7 +669,7 @@ func (m *Master) apiUsers(w http.ResponseWriter, r *http.Request) {
 		if out[i].Limits == nil {
 			out[i].Limits = []userLimitSet{}
 		}
-		out[i].OnlineIPs = len(on[out[i].ID])
+		out[i].OnlineIPs = countDevices(on[out[i].ID])
 		out[i].LastOnline = lastOn[out[i].ID]
 		if out[i].OnlineIPs > 0 {
 			out[i].LastOnline = now()
@@ -706,7 +715,7 @@ func (m *Master) apiUser(w http.ResponseWriter, r *http.Request) {
 	for i := range ips {
 		_, ips[i].Online = live[ips[i].IP]
 	}
-	us[0].OnlineIPs = len(live)
+	us[0].OnlineIPs = countDevices(live)
 	ul := m.allUserLimits()
 	us[0].Limits, us[0].LimitedOut = ul.sets[id], ul.out[id]
 	if us[0].Limits == nil {

@@ -874,9 +874,12 @@ func (x *CloseConns) GetIds() []uint64 {
 
 // KickIPs drops a user's connections from specific source IPs (device limit).
 type KickIPs struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	User          string                 `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
-	Ips           []string               `protobuf:"bytes,2,rep,name=ips,proto3" json:"ips,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	User  string                 `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	Ips   []string               `protobuf:"bytes,2,rep,name=ips,proto3" json:"ips,omitempty"`
+	// only connections on these inbound tags (a traffic limit's device limit); empty = all.
+	// Older nodes ignore it and drop the IPs everywhere.
+	Inbounds      []string `protobuf:"bytes,3,rep,name=inbounds,proto3" json:"inbounds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -921,6 +924,13 @@ func (x *KickIPs) GetUser() string {
 func (x *KickIPs) GetIps() []string {
 	if x != nil {
 		return x.Ips
+	}
+	return nil
+}
+
+func (x *KickIPs) GetInbounds() []string {
+	if x != nil {
+		return x.Inbounds
 	}
 	return nil
 }
@@ -1585,6 +1595,7 @@ type OnlineUser struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	User          string                 `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
 	Ips           []string               `protobuf:"bytes,2,rep,name=ips,proto3" json:"ips,omitempty"`
+	Inbounds      []*InboundIPs          `protobuf:"bytes,3,rep,name=inbounds,proto3" json:"inbounds,omitempty"` // the same IPs by inbound tag
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1633,6 +1644,65 @@ func (x *OnlineUser) GetIps() []string {
 	return nil
 }
 
+func (x *OnlineUser) GetInbounds() []*InboundIPs {
+	if x != nil {
+		return x.Inbounds
+	}
+	return nil
+}
+
+type InboundIPs struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Inbound       string                 `protobuf:"bytes,1,opt,name=inbound,proto3" json:"inbound,omitempty"`
+	Ips           []string               `protobuf:"bytes,2,rep,name=ips,proto3" json:"ips,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InboundIPs) Reset() {
+	*x = InboundIPs{}
+	mi := &file_node_v1_node_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InboundIPs) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InboundIPs) ProtoMessage() {}
+
+func (x *InboundIPs) ProtoReflect() protoreflect.Message {
+	mi := &file_node_v1_node_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InboundIPs.ProtoReflect.Descriptor instead.
+func (*InboundIPs) Descriptor() ([]byte, []int) {
+	return file_node_v1_node_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *InboundIPs) GetInbound() string {
+	if x != nil {
+		return x.Inbound
+	}
+	return ""
+}
+
+func (x *InboundIPs) GetIps() []string {
+	if x != nil {
+		return x.Ips
+	}
+	return nil
+}
+
 type OnlineSnapshot struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Users         []*OnlineUser          `protobuf:"bytes,1,rep,name=users,proto3" json:"users,omitempty"`
@@ -1642,7 +1712,7 @@ type OnlineSnapshot struct {
 
 func (x *OnlineSnapshot) Reset() {
 	*x = OnlineSnapshot{}
-	mi := &file_node_v1_node_proto_msgTypes[20]
+	mi := &file_node_v1_node_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1654,7 +1724,7 @@ func (x *OnlineSnapshot) String() string {
 func (*OnlineSnapshot) ProtoMessage() {}
 
 func (x *OnlineSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[20]
+	mi := &file_node_v1_node_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1667,7 +1737,7 @@ func (x *OnlineSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OnlineSnapshot.ProtoReflect.Descriptor instead.
 func (*OnlineSnapshot) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{20}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *OnlineSnapshot) GetUsers() []*OnlineUser {
@@ -1686,7 +1756,7 @@ type SpecAvailable struct {
 
 func (x *SpecAvailable) Reset() {
 	*x = SpecAvailable{}
-	mi := &file_node_v1_node_proto_msgTypes[21]
+	mi := &file_node_v1_node_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1698,7 +1768,7 @@ func (x *SpecAvailable) String() string {
 func (*SpecAvailable) ProtoMessage() {}
 
 func (x *SpecAvailable) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[21]
+	mi := &file_node_v1_node_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1711,7 +1781,7 @@ func (x *SpecAvailable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpecAvailable.ProtoReflect.Descriptor instead.
 func (*SpecAvailable) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{21}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SpecAvailable) GetRevision() uint64 {
@@ -1730,7 +1800,7 @@ type Kick struct {
 
 func (x *Kick) Reset() {
 	*x = Kick{}
-	mi := &file_node_v1_node_proto_msgTypes[22]
+	mi := &file_node_v1_node_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1742,7 +1812,7 @@ func (x *Kick) String() string {
 func (*Kick) ProtoMessage() {}
 
 func (x *Kick) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[22]
+	mi := &file_node_v1_node_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1755,7 +1825,7 @@ func (x *Kick) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Kick.ProtoReflect.Descriptor instead.
 func (*Kick) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{22}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *Kick) GetUsers() []string {
@@ -1774,7 +1844,7 @@ type Ping struct {
 
 func (x *Ping) Reset() {
 	*x = Ping{}
-	mi := &file_node_v1_node_proto_msgTypes[23]
+	mi := &file_node_v1_node_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1786,7 +1856,7 @@ func (x *Ping) String() string {
 func (*Ping) ProtoMessage() {}
 
 func (x *Ping) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[23]
+	mi := &file_node_v1_node_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1799,7 +1869,7 @@ func (x *Ping) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ping.ProtoReflect.Descriptor instead.
 func (*Ping) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{23}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Ping) GetTs() int64 {
@@ -1818,7 +1888,7 @@ type FetchSpecRequest struct {
 
 func (x *FetchSpecRequest) Reset() {
 	*x = FetchSpecRequest{}
-	mi := &file_node_v1_node_proto_msgTypes[24]
+	mi := &file_node_v1_node_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1830,7 +1900,7 @@ func (x *FetchSpecRequest) String() string {
 func (*FetchSpecRequest) ProtoMessage() {}
 
 func (x *FetchSpecRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[24]
+	mi := &file_node_v1_node_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1843,7 +1913,7 @@ func (x *FetchSpecRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchSpecRequest.ProtoReflect.Descriptor instead.
 func (*FetchSpecRequest) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{24}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *FetchSpecRequest) GetHaveRevision() uint64 {
@@ -1875,7 +1945,7 @@ type NodeSpec struct {
 
 func (x *NodeSpec) Reset() {
 	*x = NodeSpec{}
-	mi := &file_node_v1_node_proto_msgTypes[25]
+	mi := &file_node_v1_node_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1887,7 +1957,7 @@ func (x *NodeSpec) String() string {
 func (*NodeSpec) ProtoMessage() {}
 
 func (x *NodeSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[25]
+	mi := &file_node_v1_node_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1900,7 +1970,7 @@ func (x *NodeSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeSpec.ProtoReflect.Descriptor instead.
 func (*NodeSpec) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{25}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *NodeSpec) GetRevision() uint64 {
@@ -1970,7 +2040,7 @@ type NodeRuntime struct {
 
 func (x *NodeRuntime) Reset() {
 	*x = NodeRuntime{}
-	mi := &file_node_v1_node_proto_msgTypes[26]
+	mi := &file_node_v1_node_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1982,7 +2052,7 @@ func (x *NodeRuntime) String() string {
 func (*NodeRuntime) ProtoMessage() {}
 
 func (x *NodeRuntime) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[26]
+	mi := &file_node_v1_node_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1995,7 +2065,7 @@ func (x *NodeRuntime) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeRuntime.ProtoReflect.Descriptor instead.
 func (*NodeRuntime) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{26}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *NodeRuntime) GetGogc() int32 {
@@ -2024,7 +2094,7 @@ type CertBundle struct {
 
 func (x *CertBundle) Reset() {
 	*x = CertBundle{}
-	mi := &file_node_v1_node_proto_msgTypes[27]
+	mi := &file_node_v1_node_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2036,7 +2106,7 @@ func (x *CertBundle) String() string {
 func (*CertBundle) ProtoMessage() {}
 
 func (x *CertBundle) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[27]
+	mi := &file_node_v1_node_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2049,7 +2119,7 @@ func (x *CertBundle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertBundle.ProtoReflect.Descriptor instead.
 func (*CertBundle) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{27}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CertBundle) GetId() string {
@@ -2091,7 +2161,7 @@ type CertWatch struct {
 
 func (x *CertWatch) Reset() {
 	*x = CertWatch{}
-	mi := &file_node_v1_node_proto_msgTypes[28]
+	mi := &file_node_v1_node_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2103,7 +2173,7 @@ func (x *CertWatch) String() string {
 func (*CertWatch) ProtoMessage() {}
 
 func (x *CertWatch) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[28]
+	mi := &file_node_v1_node_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2116,7 +2186,7 @@ func (x *CertWatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertWatch.ProtoReflect.Descriptor instead.
 func (*CertWatch) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{28}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *CertWatch) GetId() string {
@@ -2152,7 +2222,7 @@ type CertReport struct {
 
 func (x *CertReport) Reset() {
 	*x = CertReport{}
-	mi := &file_node_v1_node_proto_msgTypes[29]
+	mi := &file_node_v1_node_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2164,7 +2234,7 @@ func (x *CertReport) String() string {
 func (*CertReport) ProtoMessage() {}
 
 func (x *CertReport) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[29]
+	mi := &file_node_v1_node_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2177,7 +2247,7 @@ func (x *CertReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertReport.ProtoReflect.Descriptor instead.
 func (*CertReport) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{29}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *CertReport) GetCerts() []*CertStatus {
@@ -2210,7 +2280,7 @@ type CertStatus struct {
 
 func (x *CertStatus) Reset() {
 	*x = CertStatus{}
-	mi := &file_node_v1_node_proto_msgTypes[30]
+	mi := &file_node_v1_node_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2222,7 +2292,7 @@ func (x *CertStatus) String() string {
 func (*CertStatus) ProtoMessage() {}
 
 func (x *CertStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[30]
+	mi := &file_node_v1_node_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2235,7 +2305,7 @@ func (x *CertStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertStatus.ProtoReflect.Descriptor instead.
 func (*CertStatus) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{30}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CertStatus) GetId() string {
@@ -2307,14 +2377,17 @@ type UserPolicy struct {
 	BlockedInbounds []string `protobuf:"bytes,5,rep,name=blocked_inbounds,json=blockedInbounds,proto3" json:"blocked_inbounds,omitempty"`
 	// At the device limit, a connection from a new IP drops the IP that has been connected
 	// the longest instead of being refused. Older nodes ignore it and keep refusing.
-	KickOldest    bool `protobuf:"varint,6,opt,name=kick_oldest,json=kickOldest,proto3" json:"kick_oldest,omitempty"`
+	KickOldest bool `protobuf:"varint,6,opt,name=kick_oldest,json=kickOldest,proto3" json:"kick_oldest,omitempty"`
+	// device limits on sets of inbounds (traffic limits): at most device_limit distinct source
+	// IPs over the listed inbound tags on this node. kick_oldest applies to them too.
+	GroupLimits   []*GroupDeviceLimit `protobuf:"bytes,7,rep,name=group_limits,json=groupLimits,proto3" json:"group_limits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UserPolicy) Reset() {
 	*x = UserPolicy{}
-	mi := &file_node_v1_node_proto_msgTypes[31]
+	mi := &file_node_v1_node_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2326,7 +2399,7 @@ func (x *UserPolicy) String() string {
 func (*UserPolicy) ProtoMessage() {}
 
 func (x *UserPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[31]
+	mi := &file_node_v1_node_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2339,7 +2412,7 @@ func (x *UserPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UserPolicy.ProtoReflect.Descriptor instead.
 func (*UserPolicy) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{31}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *UserPolicy) GetUser() string {
@@ -2384,6 +2457,73 @@ func (x *UserPolicy) GetKickOldest() bool {
 	return false
 }
 
+func (x *UserPolicy) GetGroupLimits() []*GroupDeviceLimit {
+	if x != nil {
+		return x.GroupLimits
+	}
+	return nil
+}
+
+type GroupDeviceLimit struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // stable key of the set (the traffic limit's id)
+	Inbounds      []string               `protobuf:"bytes,2,rep,name=inbounds,proto3" json:"inbounds,omitempty"`
+	DeviceLimit   int32                  `protobuf:"varint,3,opt,name=device_limit,json=deviceLimit,proto3" json:"device_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GroupDeviceLimit) Reset() {
+	*x = GroupDeviceLimit{}
+	mi := &file_node_v1_node_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GroupDeviceLimit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GroupDeviceLimit) ProtoMessage() {}
+
+func (x *GroupDeviceLimit) ProtoReflect() protoreflect.Message {
+	mi := &file_node_v1_node_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GroupDeviceLimit.ProtoReflect.Descriptor instead.
+func (*GroupDeviceLimit) Descriptor() ([]byte, []int) {
+	return file_node_v1_node_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *GroupDeviceLimit) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *GroupDeviceLimit) GetInbounds() []string {
+	if x != nil {
+		return x.Inbounds
+	}
+	return nil
+}
+
+func (x *GroupDeviceLimit) GetDeviceLimit() int32 {
+	if x != nil {
+		return x.DeviceLimit
+	}
+	return 0
+}
+
 type InboundSpec struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Tag         string                 `protobuf:"bytes,1,opt,name=tag,proto3" json:"tag,omitempty"`
@@ -2405,7 +2545,7 @@ type InboundSpec struct {
 
 func (x *InboundSpec) Reset() {
 	*x = InboundSpec{}
-	mi := &file_node_v1_node_proto_msgTypes[32]
+	mi := &file_node_v1_node_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2417,7 +2557,7 @@ func (x *InboundSpec) String() string {
 func (*InboundSpec) ProtoMessage() {}
 
 func (x *InboundSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[32]
+	mi := &file_node_v1_node_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2430,7 +2570,7 @@ func (x *InboundSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboundSpec.ProtoReflect.Descriptor instead.
 func (*InboundSpec) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{32}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *InboundSpec) GetTag() string {
@@ -2510,7 +2650,7 @@ type TrafficReport struct {
 
 func (x *TrafficReport) Reset() {
 	*x = TrafficReport{}
-	mi := &file_node_v1_node_proto_msgTypes[33]
+	mi := &file_node_v1_node_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2522,7 +2662,7 @@ func (x *TrafficReport) String() string {
 func (*TrafficReport) ProtoMessage() {}
 
 func (x *TrafficReport) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[33]
+	mi := &file_node_v1_node_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2535,7 +2675,7 @@ func (x *TrafficReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrafficReport.ProtoReflect.Descriptor instead.
 func (*TrafficReport) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{33}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *TrafficReport) GetBootId() string {
@@ -2594,7 +2734,7 @@ type UserStat struct {
 
 func (x *UserStat) Reset() {
 	*x = UserStat{}
-	mi := &file_node_v1_node_proto_msgTypes[34]
+	mi := &file_node_v1_node_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2606,7 +2746,7 @@ func (x *UserStat) String() string {
 func (*UserStat) ProtoMessage() {}
 
 func (x *UserStat) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[34]
+	mi := &file_node_v1_node_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2619,7 +2759,7 @@ func (x *UserStat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UserStat.ProtoReflect.Descriptor instead.
 func (*UserStat) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{34}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *UserStat) GetUser() string {
@@ -2683,7 +2823,7 @@ type DimStat struct {
 
 func (x *DimStat) Reset() {
 	*x = DimStat{}
-	mi := &file_node_v1_node_proto_msgTypes[35]
+	mi := &file_node_v1_node_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2695,7 +2835,7 @@ func (x *DimStat) String() string {
 func (*DimStat) ProtoMessage() {}
 
 func (x *DimStat) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[35]
+	mi := &file_node_v1_node_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2708,7 +2848,7 @@ func (x *DimStat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DimStat.ProtoReflect.Descriptor instead.
 func (*DimStat) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{35}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *DimStat) GetUser() string {
@@ -2798,7 +2938,7 @@ type Ack struct {
 
 func (x *Ack) Reset() {
 	*x = Ack{}
-	mi := &file_node_v1_node_proto_msgTypes[36]
+	mi := &file_node_v1_node_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2810,7 +2950,7 @@ func (x *Ack) String() string {
 func (*Ack) ProtoMessage() {}
 
 func (x *Ack) ProtoReflect() protoreflect.Message {
-	mi := &file_node_v1_node_proto_msgTypes[36]
+	mi := &file_node_v1_node_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2823,7 +2963,7 @@ func (x *Ack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ack.ProtoReflect.Descriptor instead.
 func (*Ack) Descriptor() ([]byte, []int) {
-	return file_node_v1_node_proto_rawDescGZIP(), []int{36}
+	return file_node_v1_node_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *Ack) GetSeq() uint64 {
@@ -2898,10 +3038,11 @@ const file_node_v1_node_proto_rawDesc = "" +
 	"\x02on\x18\x01 \x01(\bR\x02on\"\x1e\n" +
 	"\n" +
 	"CloseConns\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\x04R\x03ids\"/\n" +
+	"\x03ids\x18\x01 \x03(\x04R\x03ids\"K\n" +
 	"\aKickIPs\x12\x12\n" +
 	"\x04user\x18\x01 \x01(\tR\x04user\x12\x10\n" +
-	"\x03ips\x18\x02 \x03(\tR\x03ips\"\x8b\x02\n" +
+	"\x03ips\x18\x02 \x03(\tR\x03ips\x12\x1a\n" +
+	"\binbounds\x18\x03 \x03(\tR\binbounds\"\x8b\x02\n" +
 	"\bConnInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x12\n" +
 	"\x04user\x18\x02 \x01(\tR\x04user\x12\x18\n" +
@@ -2964,10 +3105,15 @@ const file_node_v1_node_proto_rawDesc = "" +
 	"\vApplyResult\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"2\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"k\n" +
 	"\n" +
 	"OnlineUser\x12\x12\n" +
 	"\x04user\x18\x01 \x01(\tR\x04user\x12\x10\n" +
+	"\x03ips\x18\x02 \x03(\tR\x03ips\x127\n" +
+	"\binbounds\x18\x03 \x03(\v2\x1b.sbpanel.node.v1.InboundIPsR\binbounds\"8\n" +
+	"\n" +
+	"InboundIPs\x12\x18\n" +
+	"\ainbound\x18\x01 \x01(\tR\ainbound\x12\x10\n" +
 	"\x03ips\x18\x02 \x03(\tR\x03ips\"C\n" +
 	"\x0eOnlineSnapshot\x121\n" +
 	"\x05users\x18\x01 \x03(\v2\x1b.sbpanel.node.v1.OnlineUserR\x05users\"+\n" +
@@ -3016,7 +3162,7 @@ const file_node_v1_node_proto_rawDesc = "" +
 	"\x04sans\x18\x05 \x03(\tR\x04sans\x12\x16\n" +
 	"\x06issuer\x18\x06 \x01(\tR\x06issuer\x12 \n" +
 	"\vfingerprint\x18\a \x01(\tR\vfingerprint\x12\x14\n" +
-	"\x05error\x18\b \x01(\tR\x05error\"\xc9\x01\n" +
+	"\x05error\x18\b \x01(\tR\x05error\"\x8f\x02\n" +
 	"\n" +
 	"UserPolicy\x12\x12\n" +
 	"\x04user\x18\x01 \x01(\tR\x04user\x12\x19\n" +
@@ -3026,7 +3172,12 @@ const file_node_v1_node_proto_rawDesc = "" +
 	"\fdevice_limit\x18\x04 \x01(\x05R\vdeviceLimit\x12)\n" +
 	"\x10blocked_inbounds\x18\x05 \x03(\tR\x0fblockedInbounds\x12\x1f\n" +
 	"\vkick_oldest\x18\x06 \x01(\bR\n" +
-	"kickOldest\"\x96\x02\n" +
+	"kickOldest\x12D\n" +
+	"\fgroup_limits\x18\a \x03(\v2!.sbpanel.node.v1.GroupDeviceLimitR\vgroupLimits\"a\n" +
+	"\x10GroupDeviceLimit\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\binbounds\x18\x02 \x03(\tR\binbounds\x12!\n" +
+	"\fdevice_limit\x18\x03 \x01(\x05R\vdeviceLimit\"\x96\x02\n" +
 	"\vInboundSpec\x12\x10\n" +
 	"\x03tag\x18\x01 \x01(\tR\x03tag\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12!\n" +
@@ -3092,7 +3243,7 @@ func file_node_v1_node_proto_rawDescGZIP() []byte {
 	return file_node_v1_node_proto_rawDescData
 }
 
-var file_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_node_v1_node_proto_goTypes = []any{
 	(*EnrollRequest)(nil),       // 0: sbpanel.node.v1.EnrollRequest
 	(*EnrollResponse)(nil),      // 1: sbpanel.node.v1.EnrollResponse
@@ -3114,35 +3265,37 @@ var file_node_v1_node_proto_goTypes = []any{
 	(*ProcInfo)(nil),            // 17: sbpanel.node.v1.ProcInfo
 	(*ApplyResult)(nil),         // 18: sbpanel.node.v1.ApplyResult
 	(*OnlineUser)(nil),          // 19: sbpanel.node.v1.OnlineUser
-	(*OnlineSnapshot)(nil),      // 20: sbpanel.node.v1.OnlineSnapshot
-	(*SpecAvailable)(nil),       // 21: sbpanel.node.v1.SpecAvailable
-	(*Kick)(nil),                // 22: sbpanel.node.v1.Kick
-	(*Ping)(nil),                // 23: sbpanel.node.v1.Ping
-	(*FetchSpecRequest)(nil),    // 24: sbpanel.node.v1.FetchSpecRequest
-	(*NodeSpec)(nil),            // 25: sbpanel.node.v1.NodeSpec
-	(*NodeRuntime)(nil),         // 26: sbpanel.node.v1.NodeRuntime
-	(*CertBundle)(nil),          // 27: sbpanel.node.v1.CertBundle
-	(*CertWatch)(nil),           // 28: sbpanel.node.v1.CertWatch
-	(*CertReport)(nil),          // 29: sbpanel.node.v1.CertReport
-	(*CertStatus)(nil),          // 30: sbpanel.node.v1.CertStatus
-	(*UserPolicy)(nil),          // 31: sbpanel.node.v1.UserPolicy
-	(*InboundSpec)(nil),         // 32: sbpanel.node.v1.InboundSpec
-	(*TrafficReport)(nil),       // 33: sbpanel.node.v1.TrafficReport
-	(*UserStat)(nil),            // 34: sbpanel.node.v1.UserStat
-	(*DimStat)(nil),             // 35: sbpanel.node.v1.DimStat
-	(*Ack)(nil),                 // 36: sbpanel.node.v1.Ack
+	(*InboundIPs)(nil),          // 20: sbpanel.node.v1.InboundIPs
+	(*OnlineSnapshot)(nil),      // 21: sbpanel.node.v1.OnlineSnapshot
+	(*SpecAvailable)(nil),       // 22: sbpanel.node.v1.SpecAvailable
+	(*Kick)(nil),                // 23: sbpanel.node.v1.Kick
+	(*Ping)(nil),                // 24: sbpanel.node.v1.Ping
+	(*FetchSpecRequest)(nil),    // 25: sbpanel.node.v1.FetchSpecRequest
+	(*NodeSpec)(nil),            // 26: sbpanel.node.v1.NodeSpec
+	(*NodeRuntime)(nil),         // 27: sbpanel.node.v1.NodeRuntime
+	(*CertBundle)(nil),          // 28: sbpanel.node.v1.CertBundle
+	(*CertWatch)(nil),           // 29: sbpanel.node.v1.CertWatch
+	(*CertReport)(nil),          // 30: sbpanel.node.v1.CertReport
+	(*CertStatus)(nil),          // 31: sbpanel.node.v1.CertStatus
+	(*UserPolicy)(nil),          // 32: sbpanel.node.v1.UserPolicy
+	(*GroupDeviceLimit)(nil),    // 33: sbpanel.node.v1.GroupDeviceLimit
+	(*InboundSpec)(nil),         // 34: sbpanel.node.v1.InboundSpec
+	(*TrafficReport)(nil),       // 35: sbpanel.node.v1.TrafficReport
+	(*UserStat)(nil),            // 36: sbpanel.node.v1.UserStat
+	(*DimStat)(nil),             // 37: sbpanel.node.v1.DimStat
+	(*Ack)(nil),                 // 38: sbpanel.node.v1.Ack
 }
 var file_node_v1_node_proto_depIdxs = []int32{
 	14, // 0: sbpanel.node.v1.NodeMsg.hello:type_name -> sbpanel.node.v1.Hello
 	16, // 1: sbpanel.node.v1.NodeMsg.heartbeat:type_name -> sbpanel.node.v1.Heartbeat
 	18, // 2: sbpanel.node.v1.NodeMsg.apply:type_name -> sbpanel.node.v1.ApplyResult
-	20, // 3: sbpanel.node.v1.NodeMsg.online:type_name -> sbpanel.node.v1.OnlineSnapshot
+	21, // 3: sbpanel.node.v1.NodeMsg.online:type_name -> sbpanel.node.v1.OnlineSnapshot
 	13, // 4: sbpanel.node.v1.NodeMsg.conns:type_name -> sbpanel.node.v1.ConnSnapshot
-	29, // 5: sbpanel.node.v1.NodeMsg.certs:type_name -> sbpanel.node.v1.CertReport
+	30, // 5: sbpanel.node.v1.NodeMsg.certs:type_name -> sbpanel.node.v1.CertReport
 	6,  // 6: sbpanel.node.v1.NodeMsg.upgrade:type_name -> sbpanel.node.v1.UpgradeStatus
-	21, // 7: sbpanel.node.v1.MasterMsg.spec:type_name -> sbpanel.node.v1.SpecAvailable
-	22, // 8: sbpanel.node.v1.MasterMsg.kick:type_name -> sbpanel.node.v1.Kick
-	23, // 9: sbpanel.node.v1.MasterMsg.ping:type_name -> sbpanel.node.v1.Ping
+	22, // 7: sbpanel.node.v1.MasterMsg.spec:type_name -> sbpanel.node.v1.SpecAvailable
+	23, // 8: sbpanel.node.v1.MasterMsg.kick:type_name -> sbpanel.node.v1.Kick
+	24, // 9: sbpanel.node.v1.MasterMsg.ping:type_name -> sbpanel.node.v1.Ping
 	9,  // 10: sbpanel.node.v1.MasterMsg.watch:type_name -> sbpanel.node.v1.Watch
 	10, // 11: sbpanel.node.v1.MasterMsg.close_conns:type_name -> sbpanel.node.v1.CloseConns
 	11, // 12: sbpanel.node.v1.MasterMsg.kick_ips:type_name -> sbpanel.node.v1.KickIPs
@@ -3150,32 +3303,34 @@ var file_node_v1_node_proto_depIdxs = []int32{
 	12, // 14: sbpanel.node.v1.ConnSnapshot.conns:type_name -> sbpanel.node.v1.ConnInfo
 	15, // 15: sbpanel.node.v1.Heartbeat.sys:type_name -> sbpanel.node.v1.SysInfo
 	17, // 16: sbpanel.node.v1.Heartbeat.proc:type_name -> sbpanel.node.v1.ProcInfo
-	19, // 17: sbpanel.node.v1.OnlineSnapshot.users:type_name -> sbpanel.node.v1.OnlineUser
-	32, // 18: sbpanel.node.v1.NodeSpec.inbounds:type_name -> sbpanel.node.v1.InboundSpec
-	31, // 19: sbpanel.node.v1.NodeSpec.policies:type_name -> sbpanel.node.v1.UserPolicy
-	27, // 20: sbpanel.node.v1.NodeSpec.certs:type_name -> sbpanel.node.v1.CertBundle
-	28, // 21: sbpanel.node.v1.NodeSpec.watch_certs:type_name -> sbpanel.node.v1.CertWatch
-	26, // 22: sbpanel.node.v1.NodeSpec.runtime:type_name -> sbpanel.node.v1.NodeRuntime
-	30, // 23: sbpanel.node.v1.CertReport.certs:type_name -> sbpanel.node.v1.CertStatus
-	34, // 24: sbpanel.node.v1.TrafficReport.users:type_name -> sbpanel.node.v1.UserStat
-	35, // 25: sbpanel.node.v1.TrafficReport.dims:type_name -> sbpanel.node.v1.DimStat
-	0,  // 26: sbpanel.node.v1.Enroll.Enroll:input_type -> sbpanel.node.v1.EnrollRequest
-	3,  // 27: sbpanel.node.v1.NodeHub.Connect:input_type -> sbpanel.node.v1.NodeMsg
-	33, // 28: sbpanel.node.v1.NodeHub.PushTraffic:input_type -> sbpanel.node.v1.TrafficReport
-	24, // 29: sbpanel.node.v1.NodeHub.FetchSpec:input_type -> sbpanel.node.v1.FetchSpecRequest
-	2,  // 30: sbpanel.node.v1.NodeHub.Renew:input_type -> sbpanel.node.v1.RenewRequest
-	7,  // 31: sbpanel.node.v1.NodeHub.FetchUpgrade:input_type -> sbpanel.node.v1.FetchUpgradeRequest
-	1,  // 32: sbpanel.node.v1.Enroll.Enroll:output_type -> sbpanel.node.v1.EnrollResponse
-	4,  // 33: sbpanel.node.v1.NodeHub.Connect:output_type -> sbpanel.node.v1.MasterMsg
-	36, // 34: sbpanel.node.v1.NodeHub.PushTraffic:output_type -> sbpanel.node.v1.Ack
-	25, // 35: sbpanel.node.v1.NodeHub.FetchSpec:output_type -> sbpanel.node.v1.NodeSpec
-	1,  // 36: sbpanel.node.v1.NodeHub.Renew:output_type -> sbpanel.node.v1.EnrollResponse
-	8,  // 37: sbpanel.node.v1.NodeHub.FetchUpgrade:output_type -> sbpanel.node.v1.UpgradeChunk
-	32, // [32:38] is the sub-list for method output_type
-	26, // [26:32] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	20, // 17: sbpanel.node.v1.OnlineUser.inbounds:type_name -> sbpanel.node.v1.InboundIPs
+	19, // 18: sbpanel.node.v1.OnlineSnapshot.users:type_name -> sbpanel.node.v1.OnlineUser
+	34, // 19: sbpanel.node.v1.NodeSpec.inbounds:type_name -> sbpanel.node.v1.InboundSpec
+	32, // 20: sbpanel.node.v1.NodeSpec.policies:type_name -> sbpanel.node.v1.UserPolicy
+	28, // 21: sbpanel.node.v1.NodeSpec.certs:type_name -> sbpanel.node.v1.CertBundle
+	29, // 22: sbpanel.node.v1.NodeSpec.watch_certs:type_name -> sbpanel.node.v1.CertWatch
+	27, // 23: sbpanel.node.v1.NodeSpec.runtime:type_name -> sbpanel.node.v1.NodeRuntime
+	31, // 24: sbpanel.node.v1.CertReport.certs:type_name -> sbpanel.node.v1.CertStatus
+	33, // 25: sbpanel.node.v1.UserPolicy.group_limits:type_name -> sbpanel.node.v1.GroupDeviceLimit
+	36, // 26: sbpanel.node.v1.TrafficReport.users:type_name -> sbpanel.node.v1.UserStat
+	37, // 27: sbpanel.node.v1.TrafficReport.dims:type_name -> sbpanel.node.v1.DimStat
+	0,  // 28: sbpanel.node.v1.Enroll.Enroll:input_type -> sbpanel.node.v1.EnrollRequest
+	3,  // 29: sbpanel.node.v1.NodeHub.Connect:input_type -> sbpanel.node.v1.NodeMsg
+	35, // 30: sbpanel.node.v1.NodeHub.PushTraffic:input_type -> sbpanel.node.v1.TrafficReport
+	25, // 31: sbpanel.node.v1.NodeHub.FetchSpec:input_type -> sbpanel.node.v1.FetchSpecRequest
+	2,  // 32: sbpanel.node.v1.NodeHub.Renew:input_type -> sbpanel.node.v1.RenewRequest
+	7,  // 33: sbpanel.node.v1.NodeHub.FetchUpgrade:input_type -> sbpanel.node.v1.FetchUpgradeRequest
+	1,  // 34: sbpanel.node.v1.Enroll.Enroll:output_type -> sbpanel.node.v1.EnrollResponse
+	4,  // 35: sbpanel.node.v1.NodeHub.Connect:output_type -> sbpanel.node.v1.MasterMsg
+	38, // 36: sbpanel.node.v1.NodeHub.PushTraffic:output_type -> sbpanel.node.v1.Ack
+	26, // 37: sbpanel.node.v1.NodeHub.FetchSpec:output_type -> sbpanel.node.v1.NodeSpec
+	1,  // 38: sbpanel.node.v1.NodeHub.Renew:output_type -> sbpanel.node.v1.EnrollResponse
+	8,  // 39: sbpanel.node.v1.NodeHub.FetchUpgrade:output_type -> sbpanel.node.v1.UpgradeChunk
+	34, // [34:40] is the sub-list for method output_type
+	28, // [28:34] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_node_v1_node_proto_init() }
@@ -3207,7 +3362,7 @@ func file_node_v1_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_node_v1_node_proto_rawDesc), len(file_node_v1_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   37,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

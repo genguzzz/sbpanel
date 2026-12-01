@@ -9,6 +9,11 @@ package master
 // a fixed day of the month. user_rule_limits holds the attachments: traffic_limit 0 means
 // the preset's size (so editing the preset applies to everyone on it), > 0 a custom size.
 //
+// A limit may also cap the devices (distinct source IPs, an IPv6 /64 counting as one) each
+// attached user has on its inbounds at once: every node enforces it on its own connections
+// (spec.go sends the sets as group limits) and enforceDevices across nodes. A limit with no
+// size caps devices only.
+//
 // Counters are exact like the total: ingest updates inbound_usage and rule_usage in the
 // report's transaction. A limit created or edited later is backfilled (inbound_usage for
 // the user cycle, traffic_hour for calendar months).
@@ -32,7 +37,8 @@ type limitRule struct {
 	ID           int64   `json:"id"`
 	Name         string  `json:"name"`
 	Note         string  `json:"note"`
-	TrafficLimit int64   `json:"traffic_limit"` // per attached user and period
+	TrafficLimit int64   `json:"traffic_limit"` // per attached user and period, 0 = no size
+	DeviceLimit  int     `json:"device_limit"`  // devices per attached user at once, 0 = no cap
 	Period       string  `json:"period"`
 	ResetDay     int     `json:"reset_day"`
 	Enabled      bool    `json:"enabled"`
@@ -49,7 +55,11 @@ type limitRule struct {
 }
 
 // effLimit is the size in effect for an attachment (ul) of a preset (r).
-const effLimit = `(CASE WHEN ul.traffic_limit>0 THEN ul.traffic_limit ELSE r.traffic_limit END)`
+// maxDeviceLimit bounds a limit's device cap (sanity, not policy).
+const maxDeviceLimit = 1000
+
+// A limit with no size (device cap only) is never used up.
+const effLimit = `(CASE WHEN ul.traffic_limit>0 THEN ul.traffic_limit WHEN r.traffic_limit>0 THEN r.traffic_limit ELSE 9223372036854775807 END)`
 
 // blockedInbounds lists the inbounds a limit has closed for one user.
 func (m *Master) blockedInbounds(uid int64) map[int64]bool {
@@ -277,10 +287,10 @@ func (m *Master) backfillLimit(tx *sql.Tx, id int64) error {
 // ---------- API ----------
 
 func (m *Master) loadLimits(where string, args ...any) ([]limitRule, error) {
-	rs, err := scanRows(m, `SELECT id, name, note, traffic_limit, period, reset_day, enabled, created_at, cur_period FROM traffic_rules`+where+` ORDER BY id`, args,
+	rs, err := scanRows(m, `SELECT id, name, note, traffic_limit, device_limit, period, reset_day, enabled, created_at, cur_period FROM traffic_rules`+where+` ORDER BY id`, args,
 		func(s func(...any) error) (limitRule, error) {
 			var x limitRule
-			err := s(&x.ID, &x.Name, &x.Note, &x.TrafficLimit, &x.Period, &x.ResetDay, &x.Enabled, &x.CreatedAt, &x.curPeriod)
+			err := s(&x.ID, &x.Name, &x.Note, &x.TrafficLimit, &x.DeviceLimit, &x.Period, &x.ResetDay, &x.Enabled, &x.CreatedAt, &x.curPeriod)
 			return x, err
 		})
 	if err != nil {
@@ -328,6 +338,7 @@ type limitReq struct {
 	Name         *string  `json:"name"`
 	Note         *string  `json:"note"`
 	TrafficLimit *int64   `json:"traffic_limit"`
+	DeviceLimit  *int     `json:"device_limit"`
 	Period       *string  `json:"period"`
 	ResetDay     *int     `json:"reset_day"`
 	Enabled      *bool    `json:"enabled"`
@@ -335,14 +346,17 @@ type limitReq struct {
 }
 
 func (q *limitReq) check(creating bool) error {
-	if creating && (q.Name == nil || q.TrafficLimit == nil) {
-		return fmt.Errorf("name and traffic_limit are required")
+	if creating && (q.Name == nil || ptrOr(q.TrafficLimit, 0) <= 0 && ptrOr(q.DeviceLimit, 0) <= 0) {
+		return fmt.Errorf("name and traffic_limit or device_limit are required")
 	}
 	if q.Name != nil && strings.TrimSpace(*q.Name) == "" {
 		return fmt.Errorf("Name is required")
 	}
-	if q.TrafficLimit != nil && *q.TrafficLimit <= 0 {
-		return fmt.Errorf("Traffic limit must be greater than 0")
+	if q.TrafficLimit != nil && *q.TrafficLimit < 0 {
+		return fmt.Errorf("Traffic limit must not be negative")
+	}
+	if q.DeviceLimit != nil && (*q.DeviceLimit < 0 || *q.DeviceLimit > maxDeviceLimit) {
+		return fmt.Errorf("Device limit must be between 0 and 1000")
 	}
 	if q.Period != nil && *q.Period != periodUser && *q.Period != periodMonth {
 		return fmt.Errorf("Period must be user or month")
@@ -380,8 +394,8 @@ func (m *Master) apiCreateLimit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`INSERT INTO traffic_rules(name, note, traffic_limit, period, reset_day, cur_period, enabled, created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		strings.TrimSpace(*q.Name), note, *q.TrafficLimit, period, day, m.rulePeriod(period, day, time.Now()), enabled, now())
+	res, err := tx.Exec(`INSERT INTO traffic_rules(name, note, traffic_limit, device_limit, period, reset_day, cur_period, enabled, created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		strings.TrimSpace(*q.Name), note, ptrOr(q.TrafficLimit, 0), ptrOr(q.DeviceLimit, 0), period, day, m.rulePeriod(period, day, time.Now()), enabled, now())
 	if errf(w, err) {
 		return
 	}
@@ -452,6 +466,9 @@ func (m *Master) apiUpdateLimit(w http.ResponseWriter, r *http.Request) {
 	if q.TrafficLimit != nil {
 		set("traffic_limit", *q.TrafficLimit)
 	}
+	if q.DeviceLimit != nil {
+		set("device_limit", *q.DeviceLimit)
+	}
 	if q.Enabled != nil {
 		set("enabled", *q.Enabled)
 	}
@@ -471,6 +488,13 @@ func (m *Master) apiUpdateLimit(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && recount {
 		err = m.backfillLimit(tx, id)
+	}
+	if err == nil {
+		var size, devs int64
+		if err = tx.QueryRow(`SELECT traffic_limit, device_limit FROM traffic_rules WHERE id=?`, id).Scan(&size, &devs); err == nil && size <= 0 && devs <= 0 {
+			writeErr(w, 400, T(reqLang(r), "A limit needs a size, a device limit or both"))
+			return
+		}
 	}
 	if errf(w, err) || errf(w, tx.Commit()) {
 		return
@@ -649,6 +673,8 @@ type userLimit struct {
 	Period       string  `json:"period"`
 	NextReset    int64   `json:"next_reset"` // 0 = with the user's cycle (see the user's reset)
 	InboundIDs   []int64 `json:"inbound_ids"`
+	DeviceLimit  int     `json:"device_limit"`   // 0 = no device cap
+	Devices      int     `json:"devices_online"` // devices on its inbounds now (all nodes)
 }
 
 type inboundUse struct {
@@ -666,9 +692,27 @@ type inboundUse struct {
 func (m *Master) userLimits(uid int64) []userLimit {
 	rs, _ := m.loadLimits(` WHERE enabled=1 AND id IN (SELECT rule_id FROM user_rule_limits WHERE user_id=?)`, uid)
 	out := []userLimit{}
+	var online map[string]map[string][]string // node -> inbound tag -> IPs
+	if len(rs) > 0 {
+		online = m.onlineByInbound()[uid]
+	}
 	for _, x := range rs {
 		ul := userLimit{ID: x.ID, Name: x.Name, TrafficLimit: x.TrafficLimit, Default: x.TrafficLimit, Period: x.Period,
-			NextReset: x.NextReset, InboundIDs: x.InboundIDs}
+			NextReset: x.NextReset, InboundIDs: x.InboundIDs, DeviceLimit: x.DeviceLimit}
+		if len(online) > 0 {
+			devs := deviceSet{}
+			ins, _ := scanRows(m, `SELECT i.node_id, i.tag FROM traffic_rule_inbounds ri JOIN inbounds i ON i.id=ri.inbound_id WHERE ri.rule_id=?`,
+				[]any{x.ID}, func(s func(...any) error) ([2]string, error) {
+					var v [2]string
+					return v, s(&v[0], &v[1])
+				})
+			for _, in := range ins {
+				for _, ip := range online[in[0]][in[1]] {
+					devs.add(in[0], ip)
+				}
+			}
+			ul.Devices = len(devs)
+		}
 		var own int64
 		m.db.QueryRow(`SELECT traffic_limit FROM user_rule_limits WHERE user_id=? AND rule_id=?`, uid, x.ID).Scan(&own)
 		if own > 0 {

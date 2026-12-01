@@ -248,6 +248,33 @@ func buildSpec(db *sql.DB, nodeID string) (*pb.NodeSpec, error) {
 		}
 		rows.Close()
 	}
+	// traffic limits' device caps: each attached user may have at most device_limit source
+	// IPs over the limit's inbounds on this node (enforceDevices adds them up across nodes)
+	if rows, err := db.Query(`SELECT r.id, r.device_limit, ul.user_id, i.tag FROM traffic_rules r
+		JOIN user_rule_limits ul ON ul.rule_id=r.id JOIN users u ON u.id=ul.user_id
+		JOIN traffic_rule_inbounds ri ON ri.rule_id=r.id JOIN inbounds i ON i.id=ri.inbound_id
+		WHERE r.enabled=1 AND r.device_limit>0 AND i.node_id=? AND i.enabled=1 AND u.enabled=1 AND u.status='active'
+		ORDER BY ul.user_id, r.id, i.tag`, nodeID); err == nil {
+		for rows.Next() {
+			var rid, uid int64
+			var dl int32
+			var tag string
+			rows.Scan(&rid, &dl, &uid, &tag)
+			p := policies[uid]
+			if p == nil {
+				p = &pb.UserPolicy{User: strconv.FormatInt(uid, 10)}
+				policies[uid] = p
+			}
+			id := strconv.FormatInt(rid, 10)
+			if n := len(p.GroupLimits); n == 0 || p.GroupLimits[n-1].Id != id {
+				p.GroupLimits = append(p.GroupLimits, &pb.GroupDeviceLimit{Id: id, DeviceLimit: dl})
+				p.KickOldest = kickOldest
+			}
+			g := p.GroupLimits[len(p.GroupLimits)-1]
+			g.Inbounds = append(g.Inbounds, tag)
+		}
+		rows.Close()
+	}
 	addCertWatches(db, spec, nodeID)
 	spec.Runtime = core.runtime()
 	sort.Slice(spec.Inbounds, func(i, j int) bool { return spec.Inbounds[i].Tag < spec.Inbounds[j].Tag })
@@ -274,6 +301,9 @@ func specHash(s *pb.NodeSpec) string {
 		parts = append(parts, []byte(fmt.Sprintf("%s/%d/%d/%d/%s", p.User, p.SpeedUp, p.SpeedDown, p.DeviceLimit, strings.Join(p.BlockedInbounds, ","))))
 		if p.KickOldest { // appended only when set, so existing specs keep their hash
 			parts = append(parts, []byte("kick_oldest"))
+		}
+		for _, g := range p.GroupLimits {
+			parts = append(parts, []byte(fmt.Sprintf("devs:%s/%d/%s", g.Id, g.DeviceLimit, strings.Join(g.Inbounds, ","))))
 		}
 	}
 	for _, c := range s.Certs {

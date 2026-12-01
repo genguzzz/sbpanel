@@ -295,3 +295,95 @@ func TestDeviceLimitKickOldestAdmissionOrder(t *testing.T) {
 		t.Fatalf("closed: first admitted=%v lower id=%v new=%v", b.closed, a.closed, c.closed)
 	}
 }
+
+// A traffic limit's device cap counts only connections on its inbounds: a second device is
+// refused there but may use the user's other inbounds, and the counts empty as they close.
+func TestGroupDeviceLimit(t *testing.T) {
+	tr := NewTracker()
+	tr.SetPolicies([]*pb.UserPolicy{{User: "1", GroupLimits: []*pb.GroupDeviceLimit{{Id: "7", Inbounds: []string{"home-a", "home-b"}, DeviceLimit: 1}}}})
+	open := func(ip, inbound string) *connRec {
+		r := &connRec{id: tr.nextID.Add(1), user: "1", srcIP: ip, inbound: inbound}
+		if !tr.admit(r, tr.policy("1")) {
+			return nil
+		}
+		return r
+	}
+	a := open("1.1.1.1", "home-a")
+	if a == nil || open("1.1.1.1", "home-b") == nil {
+		t.Fatal("the first device refused on the limit's inbounds")
+	}
+	if open("2.2.2.2", "home-b") != nil {
+		t.Fatal("a second device admitted on the limit's inbounds")
+	}
+	if open("2.2.2.2", "main") == nil {
+		t.Fatal("a second device refused outside the limit's inbounds")
+	}
+	if got := len(tr.ips["1"]); got != 2 {
+		t.Fatalf("node-wide devices: %d, want 2", got)
+	}
+	for _, r := range []*connRec{a} {
+		tr.leave(r)
+	}
+	tr.mu.Lock()
+	var left []*connRec
+	for _, r := range tr.active {
+		left = append(left, r)
+	}
+	tr.mu.Unlock()
+	for _, r := range left {
+		tr.leave(r)
+	}
+	if len(tr.ips) != 0 {
+		t.Fatalf("device counts not freed: %v", tr.ips)
+	}
+	if open("2.2.2.2", "home-a") == nil {
+		t.Fatal("a device refused after the limit's inbounds emptied")
+	}
+}
+
+// With kick_oldest a new device on a traffic limit's inbounds pushes out the oldest one there
+// only: that device's connections on other inbounds stay up and keep their node-wide slot.
+func TestGroupDeviceLimitKickOldest(t *testing.T) {
+	tr := NewTracker()
+	tr.SetPolicies([]*pb.UserPolicy{{User: "1", KickOldest: true, GroupLimits: []*pb.GroupDeviceLimit{{Id: "7", Inbounds: []string{"home"}, DeviceLimit: 1}}}})
+	open := func(ip, inbound string) (*connRec, *fakeCloser) {
+		c := &fakeCloser{}
+		r := &connRec{id: tr.nextID.Add(1), user: "1", srcIP: ip, inbound: inbound, closer: c}
+		if !tr.admit(r, tr.policy("1")) {
+			t.Fatalf("%s on %s refused", ip, inbound)
+		}
+		return r, c
+	}
+	ra, home := open("1.1.1.1", "home")
+	_, main := open("1.1.1.1", "main")
+	_, b := open("2.2.2.2", "home")
+	if !home.closed || main.closed || b.closed {
+		t.Fatalf("closed: old on home=%v old on main=%v new on home=%v", home.closed, main.closed, b.closed)
+	}
+	tr.leave(ra) // closing late must not free the node-wide slot the main connection holds
+	if u := tr.ips["1"]["1.1.1.1"]; u == nil || u.conns != 1 {
+		t.Fatalf("node-wide slot of the old device: %+v", u)
+	}
+	if g := tr.ips["1\x007"]; len(g) != 1 || g["2.2.2.2"] == nil {
+		t.Fatalf("limit's devices: %v", g)
+	}
+}
+
+// One device rotating through IPv6 temporary addresses counts once (its /64).
+func TestDeviceKeyIPv6(t *testing.T) {
+	for in, want := range map[string]string{
+		"1.2.3.4": "1.2.3.4", "2001:db8:1:2:a::1": "2001:db8:1:2::/64", "::ffff:1.2.3.4": "::ffff:1.2.3.4", "": "",
+	} {
+		if got := deviceKey(in); got != want {
+			t.Errorf("deviceKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+	tr := NewTracker()
+	p := &userPolicy{deviceLimit: 1}
+	if !tr.admit(&connRec{id: 1, user: "u", srcIP: "2001:db8::1"}, p) || !tr.admit(&connRec{id: 2, user: "u", srcIP: "2001:db8::2"}, p) {
+		t.Fatal("same /64 counted twice")
+	}
+	if tr.admit(&connRec{id: 3, user: "u", srcIP: "2001:db8:0:1::1"}, p) {
+		t.Fatal("another /64 admitted at the limit")
+	}
+}
