@@ -49,7 +49,7 @@ export function LimitsPage() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2"><span className="truncate font-semibold">{l.name}</span>{!l.enabled && <Badge>{t.disabled}</Badge>}</div>
                   <div className="mt-1 text-xs text-muted">
-                    {l.traffic_limit ? t.perUser(bytes(l.traffic_limit)) : t.noSize}{l.device_limit > 0 && <> · {t.devicesPer(l.device_limit)}</>} · {l.period === 'month' ? <>{t.monthly(l.reset_day)} · {t.nextReset(date(l.next_reset))}</> : t.withCycle}
+                    {l.traffic_limit ? t.perUser(bytes(l.traffic_limit)) : t.noSize}{l.device_limit > 0 && <> · {t.devicesPer(l.device_limit)}</>}{l.conn_limit > 0 && <> · {t.connsPer(l.conn_limit)}</>} · {l.period === 'month' ? <>{t.monthly(l.reset_day)} · {t.nextReset(date(l.next_reset))}</> : t.withCycle}
                   </div>
                   {l.note && <div className="mt-1 text-xs text-subtle">{l.note}</div>}
                 </div>
@@ -104,6 +104,7 @@ function LimitForm({ l, inbounds, nodes, groups, onClose, isOpen }: {
   const [note, setNote] = useState(l?.note ?? '')
   const [size, setSize] = useState(gbText(l?.traffic_limit ?? 0))
   const [devs, setDevs] = useState(l?.device_limit ? String(l.device_limit) : '')
+  const [conns, setConns] = useState(l?.conn_limit ? String(l.conn_limit) : '')
   const [period, setPeriod] = useState<'user' | 'month'>(l?.period ?? 'user')
   const [day, setDay] = useState(String(l?.reset_day ?? 1))
   const [ids, setIds] = useState<number[]>(l?.inbound_ids ?? [])
@@ -112,15 +113,17 @@ function LimitForm({ l, inbounds, nodes, groups, onClose, isOpen }: {
   const sizeOk = size.trim() === '' || bytesVal > 0
   const devN = devs.trim() === '' ? 0 : Number(devs)
   const devsOk = devs.trim() === '' || (Number.isInteger(devN) && devN >= 1 && devN <= 1000)
-  const some = (size.trim() !== '' && bytesVal > 0) || devN > 0
+  const connN = conns.trim() === '' ? 0 : Number(conns)
+  const connsOk = conns.trim() === '' || (Number.isInteger(connN) && connN >= 1 && connN <= 100000)
+  const some = (size.trim() !== '' && bytesVal > 0) || devN > 0 || connN > 0
   const save = useAction({
     fn: () => {
-      const body = { name: name.trim(), note, traffic_limit: size.trim() ? bytesVal : 0, device_limit: devN, period, reset_day: Number(day), inbound_ids: ids }
+      const body = { name: name.trim(), note, traffic_limit: size.trim() ? bytesVal : 0, device_limit: devN, conn_limit: connN, period, reset_day: Number(day), inbound_ids: ids }
       return l ? api(`/limits/${l.id}`, { method: 'PATCH', body }) : api('/limits', { method: 'POST', body })
     },
     apply: true, success: t.savedX(name), invalidate: [['limits'], ['user']], onSuccess: onClose,
   })
-  const dirty = name !== (l?.name ?? '') || note !== (l?.note ?? '') || size !== gbText(l?.traffic_limit ?? 0) || devs !== (l?.device_limit ? String(l.device_limit) : '') || period !== (l?.period ?? 'user')
+  const dirty = name !== (l?.name ?? '') || note !== (l?.note ?? '') || size !== gbText(l?.traffic_limit ?? 0) || devs !== (l?.device_limit ? String(l.device_limit) : '') || conns !== (l?.conn_limit ? String(l.conn_limit) : '') || period !== (l?.period ?? 'user')
     || day !== String(l?.reset_day ?? 1) || ids.join() !== (l?.inbound_ids ?? []).join()
   const toggle = (id: number, v: boolean) => setIds(v ? [...ids, id] : ids.filter((x) => x !== id))
   const addGroup = (gid: string) => {
@@ -130,14 +133,16 @@ function LimitForm({ l, inbounds, nodes, groups, onClose, isOpen }: {
   }
   return (
     <ModalDialog wide isOpen={isOpen} onOpenChange={(v) => !v && onClose()} title={l ? t.editX(l.name) : t.newLimit} dirty={dirty}
-      footer={<><Button onPress={onClose}>{c.cancel}</Button><Button variant="primary" isPending={save.isPending} isDisabled={!name.trim() || !sizeOk || !devsOk || !some} onPress={() => save.mutate()}>{c.save}</Button></>}>
+      footer={<><Button onPress={onClose}>{c.cancel}</Button><Button variant="primary" isPending={save.isPending} isDisabled={!name.trim() || !sizeOk || !devsOk || !connsOk || !some} onPress={() => save.mutate()}>{c.save}</Button></>}>
       <div className="flex flex-col gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t.name} value={name} onChange={setName} placeholder={t.namePh} autoFocus={!l} />
           <Field label={t.limit} value={size} onChange={setSize} inputMode="decimal" placeholder="50"
             description={size.trim() && sizeOk ? `= ${bytes(bytesVal)}` : t.limitDesc} isInvalid={size.trim() !== '' && !sizeOk} errorMessage={t.limitBad} />
           <Field label={t.devices} value={devs} onChange={setDevs} inputMode="numeric" placeholder="3"
-            description={size.trim() === '' && devs.trim() === '' ? t.needOne : t.devicesDesc} isInvalid={!devsOk} errorMessage={t.devicesBad} />
+            description={t.devicesDesc} isInvalid={!devsOk} errorMessage={t.devicesBad} />
+          <Field label={t.conns} value={conns} onChange={setConns} inputMode="numeric" placeholder="100"
+            description={size.trim() === '' && devs.trim() === '' && conns.trim() === '' ? t.needOne : t.connsDesc} isInvalid={!connsOk} errorMessage={t.connsBad} />
         </div>
         <div className="flex flex-col gap-2">
           <div className="text-[13px] font-medium text-subtle">{t.period}</div>

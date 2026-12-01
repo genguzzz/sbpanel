@@ -192,13 +192,14 @@ func init() {
 				"groups":         prop{"type": "array", "items": prop{"type": []string{"string", "integer"}}, "description": "分组名或 id，不填用默认分组 / group names or ids (default groups if omitted)"},
 				"reset_strategy": pStr("用量重置周期，默认 month_rolling（每月开通日）/ usage reset cycle, default month_rolling: " + resetDesc),
 				"device_limit":   pInt("同时在线设备（IP）数，0 不限 / max concurrent IPs, 0 = unlimited", 0, 0),
+				"conn_limit":     pInt("每个节点上同时打开的代理连接数，0 不限 / max open proxied connections per node, 0 = unlimited", 0, 0),
 				"note":           pStr("备注 / note"),
 			}),
 			Run: toolCreateUser,
 		},
 		{
 			Name: "update_user", Title: "修改用户 / Update user", Scope: ScopeUsersWrite, Idempotent: true,
-			Desc: "修改用户的配额、到期时间、分组、备注、重置周期、设备数或用户名；只改传入的字段。Update a user's quota, expiry, groups, note, reset cycle, device limit or username; only given fields change.",
+			Desc: "修改用户的配额、到期时间、分组、备注、重置周期、设备数、连接数或用户名；只改传入的字段。Update a user's quota, expiry, groups, note, reset cycle, device limit, connection limit or username; only given fields change.",
 			Schema: sObj(nil, withUser(map[string]any{
 				"new_username":   pStr("新用户名 / new username"),
 				"traffic_gb":     prop{"type": "number", "description": "新流量配额 GB，0 为不限 / new quota in GB, 0 = unlimited", "minimum": 0.0},
@@ -206,6 +207,7 @@ func init() {
 				"groups":         prop{"type": "array", "items": prop{"type": []string{"string", "integer"}}, "description": "替换分组（名称或 id）/ replace groups (names or ids)"},
 				"reset_strategy": pStr("用量重置周期 / usage reset cycle: " + resetDesc),
 				"device_limit":   pInt("同时在线设备数，0 不限 / max concurrent IPs", 0, 0),
+				"conn_limit":     pInt("每个节点上同时打开的代理连接数，0 不限 / max open proxied connections per node", 0, 0),
 				"note":           pStr("备注 / note"),
 			})),
 			Run: toolUpdateUser,
@@ -667,6 +669,9 @@ func toolCreateUser(c *mcpCtx, a args) (any, error) {
 	if a.has("device_limit") {
 		body["device_limit"] = a.int("device_limit", 0)
 	}
+	if a.has("conn_limit") {
+		body["conn_limit"] = a.int("conn_limit", 0)
+	}
 	if a.has("note") {
 		body["note"] = a.str("note")
 	}
@@ -717,6 +722,9 @@ func toolUpdateUser(c *mcpCtx, a args) (any, error) {
 	}
 	if a.has("device_limit") {
 		body["device_limit"] = a.int("device_limit", 0)
+	}
+	if a.has("conn_limit") {
+		body["conn_limit"] = a.int("conn_limit", 0)
 	}
 	if a.has("note") {
 		body["note"] = a.str("note")

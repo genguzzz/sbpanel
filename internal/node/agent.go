@@ -515,9 +515,10 @@ func (a *Agent) sendStatus(send func(*pb.NodeMsg) error) error {
 	for u, byIn := range a.tracker.Online() {
 		ou := &pb.OnlineUser{User: u}
 		all := map[string]bool{}
-		for in, ips := range byIn {
-			ii := &pb.InboundIPs{Inbound: in}
-			for ip := range ips {
+		for in, use := range byIn {
+			ii := &pb.InboundIPs{Inbound: in, Conns: int32(use.conns)}
+			ou.Conns += int32(use.conns)
+			for ip := range use.ips {
 				ii.Ips = append(ii.Ips, ip)
 				if !all[ip] {
 					all[ip] = true

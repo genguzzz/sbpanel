@@ -87,7 +87,7 @@ export type User = {
   id: number; username: string; sub_token: string; uuid: string; password?: string; status: string; enabled: boolean
   traffic_limit: number; expire_at: number; reset_strategy: string; note: string
   used_up: number; used_down: number; life_up: number; life_down: number; created_at: number; online_ips: number
-  device_limit: number; speed_up: number; speed_down: number; last_reset_at: number; sub_last_at: number; sub_last_ua: string
+  device_limit: number; conn_limit: number; online_conns: number; online_conns_node: number; speed_up: number; speed_down: number; last_reset_at: number; sub_last_at: number; sub_last_ua: string
   group_ids: number[]; sub_profile_id?: number
   /** traffic limit presets on the user; traffic_limit 0 = the preset's size */
   limits?: { id: number; traffic_limit: number }[]; limits_exhausted?: number
@@ -98,13 +98,13 @@ export type LimitUser = { user_id: number; username: string; enabled: boolean; t
 export type Group = { id: number; name: string; remark: string; is_default: boolean; inbound_ids: number[]; users: number; sub_profile_id?: number }
 
 export type Limit = {
-  id: number; name: string; note: string; traffic_limit: number; device_limit: number; period: 'user' | 'month'; reset_day: number; enabled: boolean
+  id: number; name: string; note: string; traffic_limit: number; device_limit: number; conn_limit: number; period: 'user' | 'month'; reset_day: number; enabled: boolean
   inbound_ids: number[]; created_at: number; period_start: number; next_reset: number; users: number; limited: number; used: number; overrides: number
 }
 
 export type UserLimit = {
   id: number; name: string; traffic_limit: number; default_limit: number; override: boolean; up: number; down: number; used: number
-  exhausted: boolean; period: 'user' | 'month'; next_reset: number; inbound_ids: number[]; device_limit: number; devices_online: number
+  exhausted: boolean; period: 'user' | 'month'; next_reset: number; inbound_ids: number[]; device_limit: number; devices_online: number; conn_limit: number; conns_online: number
 }
 
 export type InboundUse = { inbound_id: number; node: string; tag: string; remark: string; type: string; up: number; down: number; blocked: boolean }

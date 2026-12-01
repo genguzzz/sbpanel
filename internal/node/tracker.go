@@ -31,7 +31,7 @@ type connRec struct {
 	up, down                   atomic.Int64
 	closer                     interface{ Close() error }
 	dev                        string          // device key of srcIP (deviceKey)
-	slots                      []string        // device counts it is registered in (Tracker.ips keys)
+	groups                     []string        // group slots it is counted in besides r.user (Tracker.ips / conns keys)
 	evicted                    map[string]bool // slots its device was evicted from (guarded by Tracker.mu)
 
 	// aggregator-owned
@@ -47,7 +47,8 @@ type Tracker struct {
 	// device counts: slot -> device key -> its connections. The slot is the user id for the
 	// user's whole node, or user id + "\x00" + group id for a traffic limit's inbounds.
 	ips    map[string]map[string]*ipUse
-	ipSeq  uint64 // orders IPs by when they took a device slot
+	conns  map[string]int // slot (as for ips) -> open connections, for connection limits
+	ipSeq  uint64         // orders IPs by when they took a device slot
 	closed []*connRec
 	nextID atomic.Uint64
 
@@ -99,19 +100,22 @@ func (t *Tracker) sawProbe(m adapter.InboundContext, out adapter.Outbound) {
 // connections on this node so the cap applies to the user, not per connection.
 type userPolicy struct {
 	deviceLimit int
+	connLimit   int             // open connections on this node, 0 = unlimited
 	kickOldest  bool            // at the device limit a new IP replaces the oldest one
 	blocked     map[string]bool // inbound tags closed by a traffic limit
-	groups      []groupLimit    // device limits on sets of inbounds
+	groups      []groupLimit    // device and connection limits on sets of inbounds
 	up, down    *rate.Limiter
 	upBps       int64
 	downBps     int64
 }
 
-// groupLimit caps a user's devices over a set of inbounds (a traffic limit's).
+// groupLimit caps a user's devices and open connections over a set of inbounds (a traffic
+// limit's).
 type groupLimit struct {
-	slot     string // Tracker.ips key: user + "\x00" + group id
-	inbounds map[string]bool
-	limit    int
+	slot      string // Tracker.ips / conns key: user + "\x00" + group id
+	inbounds  map[string]bool
+	devLimit  int
+	connLimit int
 }
 
 // deviceKey is what a device limit counts: the IPv4 address, or the /64 of an IPv6 one,
@@ -126,7 +130,7 @@ func deviceKey(ip string) string {
 }
 
 func NewTracker() *Tracker {
-	return &Tracker{active: map[uint64]*connRec{}, ips: map[string]map[string]*ipUse{}, policies: map[string]*userPolicy{}}
+	return &Tracker{active: map[uint64]*connRec{}, ips: map[string]map[string]*ipUse{}, conns: map[string]int{}, policies: map[string]*userPolicy{}}
 }
 
 func newLimiter(bps int64) *rate.Limiter {
@@ -147,12 +151,13 @@ func (t *Tracker) SetPolicies(ps []*pb.UserPolicy) {
 	next := make(map[string]*userPolicy, len(ps))
 	for _, p := range ps {
 		old := t.policies[p.User]
-		np := &userPolicy{deviceLimit: int(p.DeviceLimit), kickOldest: p.KickOldest, upBps: p.SpeedUp, downBps: p.SpeedDown}
+		np := &userPolicy{deviceLimit: int(p.DeviceLimit), connLimit: int(p.ConnLimit), kickOldest: p.KickOldest, upBps: p.SpeedUp, downBps: p.SpeedDown}
 		for _, g := range p.GroupLimits {
-			if g.DeviceLimit <= 0 || len(g.Inbounds) == 0 {
+			if g.DeviceLimit <= 0 && g.ConnLimit <= 0 || len(g.Inbounds) == 0 {
 				continue
 			}
-			gl := groupLimit{slot: p.User + "\x00" + g.Id, inbounds: make(map[string]bool, len(g.Inbounds)), limit: int(g.DeviceLimit)}
+			gl := groupLimit{slot: p.User + "\x00" + g.Id, inbounds: make(map[string]bool, len(g.Inbounds)),
+				devLimit: max(int(g.DeviceLimit), 0), connLimit: max(int(g.ConnLimit), 0)}
 			for _, tag := range g.Inbounds {
 				gl.inbounds[tag] = true
 			}
@@ -224,34 +229,41 @@ func (t *Tracker) newRec(m adapter.InboundContext, rule adapter.Rule, out adapte
 	return r
 }
 
-// admit registers a new connection, unless it comes from a new device while one of the
-// user's device limits that covers it is full: the whole node, or a traffic limit's inbounds.
+// admit registers a new connection, unless one of the user's connection limits that covers it
+// is reached, or it comes from a new device while one of their device limits is full. Both
+// apply to the whole node and to a traffic limit's inbounds. Connections over a limit are
+// always refused; for devices kickOldest can swap one out instead (below).
 // With kickOldest the new device gets in and the devices connected the longest lose their
 // connections in that scope instead. The check and the registration share one critical
 // section, so two new devices arriving together cannot both take the last slot.
 func (t *Tracker) admit(r *connRec, p *userPolicy) bool {
 	r.dev = deviceKey(r.srcIP)
 	type limit struct {
-		slot string
-		n    int
+		slot        string
+		n, maxConns int // devices, open connections; 0 = unlimited
 	}
-	slots := []string{r.user}
-	var limits []limit
+	// fixed-size buffers keep the common case (a few limits) free of heap allocations
+	var limitBuf, fullBuf [4]limit
+	limits, full := limitBuf[:0], fullBuf[:0]
+	var groups []string
 	if p != nil && r.user != "" {
-		if p.deviceLimit > 0 {
-			limits = append(limits, limit{r.user, p.deviceLimit})
+		if p.deviceLimit > 0 || p.connLimit > 0 {
+			limits = append(limits, limit{r.user, p.deviceLimit, p.connLimit})
 		}
 		for _, g := range p.groups {
 			if g.inbounds[r.inbound] {
-				slots = append(slots, g.slot)
-				limits = append(limits, limit{g.slot, g.limit})
+				groups = append(groups, g.slot)
+				limits = append(limits, limit{g.slot, g.devLimit, g.connLimit})
 			}
 		}
 	}
 	t.mu.Lock()
-	full := limits[:0:0]
 	for _, l := range limits {
-		if devs := t.ips[l.slot]; devs[r.dev] == nil && len(devs) >= l.n {
+		if l.maxConns > 0 && t.conns[l.slot] >= l.maxConns {
+			t.mu.Unlock()
+			return false
+		}
+		if devs := t.ips[l.slot]; l.n > 0 && devs[r.dev] == nil && len(devs) >= l.n {
 			full = append(full, l)
 		}
 	}
@@ -259,37 +271,65 @@ func (t *Tracker) admit(r *connRec, p *userPolicy) bool {
 		t.mu.Unlock()
 		return false
 	}
-	drop := map[*connRec]bool{}
+	var drop []*connRec
 	for _, l := range full {
 		for _, d := range t.evictLocked(l.slot, len(t.ips[l.slot])-l.n+1) {
-			drop[d] = true
+			if !slices.Contains(drop, d) { // a device evicted from two counts closes once
+				drop = append(drop, d)
+			}
 		}
 	}
 	t.active[r.id] = r
-	r.slots = slots
-	for _, slot := range slots {
-		devs := t.ips[slot]
-		if devs == nil {
-			devs = map[string]*ipUse{}
-			t.ips[slot] = devs
-		}
-		u := devs[r.dev]
-		if u == nil {
-			// numbered here, under the lock: connection ids are handed out before it, so
-			// two connections racing in could be admitted in the opposite order
-			t.ipSeq++
-			u = &ipUse{since: t.ipSeq}
-			devs[r.dev] = u
-		}
-		u.conns++
+	r.groups = groups
+	t.countLocked(r, r.user)
+	for _, slot := range groups {
+		t.countLocked(r, slot)
 	}
 	t.mu.Unlock()
-	for d := range drop {
+	for _, d := range drop {
 		if d.closer != nil {
 			d.closer.Close()
 		}
 	}
 	return true
+}
+
+// countLocked registers an admitted connection in one slot's connection and device counts.
+func (t *Tracker) countLocked(r *connRec, slot string) {
+	t.conns[slot]++
+	devs := t.ips[slot]
+	if devs == nil {
+		devs = map[string]*ipUse{}
+		t.ips[slot] = devs
+	}
+	u := devs[r.dev]
+	if u == nil {
+		// numbered here, under the lock: connection ids are handed out before it, so
+		// two connections racing in could be admitted in the opposite order
+		t.ipSeq++
+		u = &ipUse{since: t.ipSeq}
+		devs[r.dev] = u
+	}
+	u.conns++
+}
+
+// uncountLocked takes a closing connection out of one slot's counts.
+func (t *Tracker) uncountLocked(r *connRec, slot string) {
+	if t.conns[slot]--; t.conns[slot] <= 0 {
+		delete(t.conns, slot)
+	}
+	devs := t.ips[slot]
+	if devs == nil || r.evicted[slot] {
+		return
+	}
+	if u := devs[r.dev]; u != nil {
+		if u.conns--; u.conns <= 0 {
+			delete(devs, r.dev)
+		}
+	}
+	if len(devs) == 0 {
+		delete(t.ips, slot)
+	}
 }
 
 // evictLocked frees n device slots in one count: the devices connected the longest leave it
@@ -310,7 +350,7 @@ func (t *Tracker) evictLocked(slot string, n int) []*connRec {
 	}
 	var drop []*connRec
 	for _, r := range t.active {
-		if gone[r.dev] && slices.Contains(r.slots, slot) {
+		if gone[r.dev] && (slot == r.user || slices.Contains(r.groups, slot)) {
 			if r.evicted == nil {
 				r.evicted = map[string]bool{}
 			}
@@ -326,19 +366,9 @@ func (t *Tracker) leave(r *connRec) {
 	if _, ok := t.active[r.id]; ok {
 		delete(t.active, r.id)
 		t.closed = append(t.closed, r)
-		for _, slot := range r.slots {
-			devs := t.ips[slot]
-			if devs == nil || r.evicted[slot] {
-				continue
-			}
-			if u := devs[r.dev]; u != nil {
-				if u.conns--; u.conns <= 0 {
-					delete(devs, r.dev)
-				}
-			}
-			if len(devs) == 0 {
-				delete(t.ips, slot)
-			}
+		t.uncountLocked(r, r.user)
+		for _, slot := range r.groups {
+			t.uncountLocked(r, slot)
 		}
 	}
 	t.mu.Unlock()
@@ -426,9 +456,15 @@ func (t *Tracker) Kick(fn func(r *connRec) bool) int {
 	return len(hit)
 }
 
-// Online returns user -> inbound tag -> distinct source IPs of active connections.
-func (t *Tracker) Online() map[string]map[string]map[string]struct{} {
-	out := map[string]map[string]map[string]struct{}{}
+// inboundUse is a user's open connections on one inbound.
+type inboundUse struct {
+	ips   map[string]struct{}
+	conns int
+}
+
+// Online returns user -> inbound tag -> source IPs and count of active connections.
+func (t *Tracker) Online() map[string]map[string]*inboundUse {
+	out := map[string]map[string]*inboundUse{}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, r := range t.active {
@@ -437,15 +473,16 @@ func (t *Tracker) Online() map[string]map[string]map[string]struct{} {
 		}
 		u := out[r.user]
 		if u == nil {
-			u = map[string]map[string]struct{}{}
+			u = map[string]*inboundUse{}
 			out[r.user] = u
 		}
 		s := u[r.inbound]
 		if s == nil {
-			s = map[string]struct{}{}
+			s = &inboundUse{ips: map[string]struct{}{}}
 			u[r.inbound] = s
 		}
-		s[r.srcIP] = struct{}{}
+		s.ips[r.srcIP] = struct{}{}
+		s.conns++
 	}
 	return out
 }

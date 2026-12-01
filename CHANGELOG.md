@@ -6,6 +6,12 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 ## Unreleased
 
 ### New
+- Connection limits: cap how many proxied connections (to websites, TCP connections plus UDP
+  sessions) a user may have open at once. Set "Connection limit" on a user for all their
+  connections, or "Connections per user" on a traffic limit preset for its inbounds only. Each node
+  enforces it on its own connections: a new connection over the cap is refused and open ones are
+  left alone. UDP sessions count until they go idle (sing-box's UDP timeout). The user drawer
+  shows open connections, and the Lines tab shows the busiest node against a preset's cap.
 - Traffic limits can cap devices: set "Devices per user" on a preset and each attached user may be
   online from at most that many source IPs at once on its inbounds, counted across all nodes. A
   new device over the cap is refused there (or, with the "kick oldest" device policy, replaces the
@@ -15,8 +21,10 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 ### Changes
 - Device limits count an IPv6 /64 as one device, so a phone rotating through temporary IPv6
   addresses no longer uses up several slots. The users list counts online devices the same way.
-  Update nodes along with the panel: older nodes ignore preset device caps, and when the panel
-  trims excess devices across nodes they drop those IPs on every inbound, not just the preset's.
+  Update nodes along with the panel: older nodes ignore connection limits and preset device caps,
+  and when the panel trims excess devices across nodes they drop those IPs on every inbound, not
+  just the preset's. Don't downgrade the panel while a preset has no traffic size: older panels
+  would treat it as used up.
 
 ## v0.4.7 - 2026-11-27
 

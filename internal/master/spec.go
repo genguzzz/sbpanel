@@ -166,7 +166,7 @@ func buildSpec(db *sql.DB, nodeID string) (*pb.NodeSpec, error) {
 	kickOldest := settingOr(db, "device_policy", "reject") == "kick_oldest"
 	for _, in := range ins {
 		var users []specUser
-		urows, err := db.Query(`SELECT DISTINCT u.id, u.uuid, u.password, u.flow, u.speed_up, u.speed_down, u.device_limit
+		urows, err := db.Query(`SELECT DISTINCT u.id, u.uuid, u.password, u.flow, u.speed_up, u.speed_down, u.device_limit, u.conn_limit
 			FROM users u JOIN user_groups ug ON ug.user_id=u.id JOIN group_inbounds gi ON gi.group_id=ug.group_id
 			WHERE gi.inbound_id=? AND u.enabled=1 AND u.status='active' ORDER BY u.id`, in.id)
 		if err != nil {
@@ -174,11 +174,12 @@ func buildSpec(db *sql.DB, nodeID string) (*pb.NodeSpec, error) {
 		}
 		for urows.Next() {
 			var u specUser
-			var su, sd, dl int64
-			urows.Scan(&u.ID, &u.UUID, &u.Password, &u.Flow, &su, &sd, &dl)
+			var su, sd, dl, cl int64
+			urows.Scan(&u.ID, &u.UUID, &u.Password, &u.Flow, &su, &sd, &dl, &cl)
 			users = append(users, u)
-			if su > 0 || sd > 0 || dl > 0 {
-				policies[u.ID] = &pb.UserPolicy{User: strconv.FormatInt(u.ID, 10), SpeedUp: su, SpeedDown: sd, DeviceLimit: int32(dl), KickOldest: kickOldest && dl > 0}
+			if su > 0 || sd > 0 || dl > 0 || cl > 0 {
+				policies[u.ID] = &pb.UserPolicy{User: strconv.FormatInt(u.ID, 10), SpeedUp: su, SpeedDown: sd, DeviceLimit: int32(dl),
+					ConnLimit: int32(cl), KickOldest: kickOldest && dl > 0}
 			}
 		}
 		urows.Close()
@@ -248,18 +249,19 @@ func buildSpec(db *sql.DB, nodeID string) (*pb.NodeSpec, error) {
 		}
 		rows.Close()
 	}
-	// traffic limits' device caps: each attached user may have at most device_limit source
-	// IPs over the limit's inbounds on this node (enforceDevices adds them up across nodes)
-	if rows, err := db.Query(`SELECT r.id, r.device_limit, ul.user_id, i.tag FROM traffic_rules r
+	// traffic limits' device and connection caps: each attached user may have at most
+	// device_limit source IPs (enforceDevices adds them up across nodes) and conn_limit open
+	// connections over the limit's inbounds on this node
+	if rows, err := db.Query(`SELECT r.id, r.device_limit, r.conn_limit, ul.user_id, i.tag FROM traffic_rules r
 		JOIN user_rule_limits ul ON ul.rule_id=r.id JOIN users u ON u.id=ul.user_id
 		JOIN traffic_rule_inbounds ri ON ri.rule_id=r.id JOIN inbounds i ON i.id=ri.inbound_id
-		WHERE r.enabled=1 AND r.device_limit>0 AND i.node_id=? AND i.enabled=1 AND u.enabled=1 AND u.status='active'
+		WHERE r.enabled=1 AND (r.device_limit>0 OR r.conn_limit>0) AND i.node_id=? AND i.enabled=1 AND u.enabled=1 AND u.status='active'
 		ORDER BY ul.user_id, r.id, i.tag`, nodeID); err == nil {
 		for rows.Next() {
 			var rid, uid int64
-			var dl int32
+			var dl, cl int32
 			var tag string
-			rows.Scan(&rid, &dl, &uid, &tag)
+			rows.Scan(&rid, &dl, &cl, &uid, &tag)
 			p := policies[uid]
 			if p == nil {
 				p = &pb.UserPolicy{User: strconv.FormatInt(uid, 10)}
@@ -267,8 +269,8 @@ func buildSpec(db *sql.DB, nodeID string) (*pb.NodeSpec, error) {
 			}
 			id := strconv.FormatInt(rid, 10)
 			if n := len(p.GroupLimits); n == 0 || p.GroupLimits[n-1].Id != id {
-				p.GroupLimits = append(p.GroupLimits, &pb.GroupDeviceLimit{Id: id, DeviceLimit: dl})
-				p.KickOldest = kickOldest
+				p.GroupLimits = append(p.GroupLimits, &pb.GroupDeviceLimit{Id: id, DeviceLimit: dl, ConnLimit: cl})
+				p.KickOldest = p.KickOldest || kickOldest && dl > 0
 			}
 			g := p.GroupLimits[len(p.GroupLimits)-1]
 			g.Inbounds = append(g.Inbounds, tag)
@@ -299,11 +301,14 @@ func specHash(s *pb.NodeSpec) string {
 	}
 	for _, p := range s.Policies {
 		parts = append(parts, []byte(fmt.Sprintf("%s/%d/%d/%d/%s", p.User, p.SpeedUp, p.SpeedDown, p.DeviceLimit, strings.Join(p.BlockedInbounds, ","))))
+		if p.ConnLimit > 0 { // appended only when set, so existing specs keep their hash
+			parts = append(parts, []byte(fmt.Sprintf("conns:%d", p.ConnLimit)))
+		}
 		if p.KickOldest { // appended only when set, so existing specs keep their hash
 			parts = append(parts, []byte("kick_oldest"))
 		}
 		for _, g := range p.GroupLimits {
-			parts = append(parts, []byte(fmt.Sprintf("devs:%s/%d/%s", g.Id, g.DeviceLimit, strings.Join(g.Inbounds, ","))))
+			parts = append(parts, []byte(fmt.Sprintf("devs:%s/%d/%d/%s", g.Id, g.DeviceLimit, g.ConnLimit, strings.Join(g.Inbounds, ","))))
 		}
 	}
 	for _, c := range s.Certs {

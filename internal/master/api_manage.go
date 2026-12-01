@@ -582,6 +582,9 @@ type userOut struct {
 	CreatedAt     int64   `json:"created_at"`
 	OnlineIPs     int     `json:"online_ips"`
 	DeviceLimit   int64   `json:"device_limit"`
+	ConnLimit     int64   `json:"conn_limit"`
+	OnlineConns   int     `json:"online_conns"`      // open connections now, all nodes
+	PeakNodeConns int     `json:"online_conns_node"` // on the busiest node (what conn_limit caps)
 	SpeedUp       int64   `json:"speed_up"`
 	SpeedDown     int64   `json:"speed_down"`
 	LastResetAt   int64   `json:"last_reset_at"`
@@ -596,13 +599,13 @@ type userOut struct {
 }
 
 const userCols = `id, username, sub_token, uuid, password, status, enabled, traffic_limit, expire_at, reset_strategy, note,
-	used_up, used_down, life_up, life_down, created_at, device_limit, speed_up, speed_down, last_reset_at, sub_last_at, sub_last_ua, sub_profile_id`
+	used_up, used_down, life_up, life_down, created_at, device_limit, conn_limit, speed_up, speed_down, last_reset_at, sub_last_at, sub_last_ua, sub_profile_id`
 
 func scanUser(s func(...any) error) (userOut, error) {
 	var u userOut
 	err := s(&u.ID, &u.Username, &u.SubToken, &u.UUID, &u.Password, &u.Status, &u.Enabled, &u.TrafficLimit, &u.ExpireAt,
 		&u.ResetStrategy, &u.Note, &u.UsedUp, &u.UsedDown, &u.LifeUp, &u.LifeDown, &u.CreatedAt,
-		&u.DeviceLimit, &u.SpeedUp, &u.SpeedDown, &u.LastResetAt, &u.SubLastAt, &u.SubLastUA, &u.ProfileID)
+		&u.DeviceLimit, &u.ConnLimit, &u.SpeedUp, &u.SpeedDown, &u.LastResetAt, &u.SubLastAt, &u.SubLastUA, &u.ProfileID)
 	return u, err
 }
 
@@ -613,6 +616,28 @@ func countDevices(ips map[string]string) int {
 		keys[deviceKey(ip)] = true
 	}
 	return len(keys)
+}
+
+// onlineConns is each user's open connections now: all nodes, and on the busiest node.
+func (m *Master) onlineConns() map[int64][2]int {
+	out := map[int64][2]int{}
+	m.hub.mu.Lock()
+	sessions := make([]*session, 0, len(m.hub.sessions))
+	for _, s := range m.hub.sessions {
+		sessions = append(sessions, s)
+	}
+	m.hub.mu.Unlock()
+	for _, s := range sessions {
+		_, _, _, online := s.snapshot()
+		for _, u := range online {
+			id := parseUserID(u.User)
+			c := out[id]
+			c[0] += int(u.Conns)
+			c[1] = max(c[1], int(u.Conns))
+			out[id] = c
+		}
+	}
+	return out
 }
 
 // onlineIPs merges live per-node snapshots into user id -> distinct ips.
@@ -645,6 +670,7 @@ func (m *Master) apiUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	on := m.onlineIPs()
+	conns := m.onlineConns()
 	ug := map[int64][]int64{}
 	if rows, err := m.db.Query(`SELECT user_id, group_id FROM user_groups ORDER BY group_id`); err == nil {
 		for rows.Next() {
@@ -670,6 +696,7 @@ func (m *Master) apiUsers(w http.ResponseWriter, r *http.Request) {
 			out[i].Limits = []userLimitSet{}
 		}
 		out[i].OnlineIPs = countDevices(on[out[i].ID])
+		out[i].OnlineConns, out[i].PeakNodeConns = conns[out[i].ID][0], conns[out[i].ID][1]
 		out[i].LastOnline = lastOn[out[i].ID]
 		if out[i].OnlineIPs > 0 {
 			out[i].LastOnline = now()
@@ -716,6 +743,8 @@ func (m *Master) apiUser(w http.ResponseWriter, r *http.Request) {
 		_, ips[i].Online = live[ips[i].IP]
 	}
 	us[0].OnlineIPs = countDevices(live)
+	c := m.onlineConns()[id]
+	us[0].OnlineConns, us[0].PeakNodeConns = c[0], c[1]
 	ul := m.allUserLimits()
 	us[0].Limits, us[0].LimitedOut = ul.sets[id], ul.out[id]
 	if us[0].Limits == nil {
@@ -739,6 +768,7 @@ type userReq struct {
 	ResetUsage    bool     `json:"reset_usage"`
 	RotateSecrets bool     `json:"rotate_secrets"`
 	DeviceLimit   *int64   `json:"device_limit"`
+	ConnLimit     *int64   `json:"conn_limit"`
 	SpeedUp       *int64   `json:"speed_up"`
 	SpeedDown     *int64   `json:"speed_down"`
 	GroupIDs      *[]int64 `json:"group_ids"`
@@ -754,10 +784,17 @@ func (req *userReq) check() error {
 	if req.CreatedAt != nil && (*req.CreatedAt <= 0 || *req.CreatedAt > now()) {
 		return fmt.Errorf("created_at must be a past unix time")
 	}
-	for _, p := range []*int64{req.TrafficLimit, req.ExpireAt, req.DeviceLimit, req.SpeedUp, req.SpeedDown} {
+	for _, p := range []*int64{req.TrafficLimit, req.ExpireAt, req.DeviceLimit, req.ConnLimit, req.SpeedUp, req.SpeedDown} {
 		if p != nil && *p < 0 {
 			return fmt.Errorf("Values cannot be negative")
 		}
+	}
+	// nodes take these as int32: bound them so a huge value can't wrap to a tiny cap
+	if req.DeviceLimit != nil && *req.DeviceLimit > maxDeviceLimit {
+		return fmt.Errorf("Device limit must be between 0 and 1000")
+	}
+	if req.ConnLimit != nil && *req.ConnLimit > maxConnLimit {
+		return fmt.Errorf("Connection limit must be between 0 and 100000")
 	}
 	return nil
 }
@@ -789,8 +826,8 @@ func (m *Master) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		note = *req.Note
 	}
 	res, err := m.db.Exec(`INSERT INTO users(username, sub_token, uuid, password, traffic_limit, expire_at, reset_strategy, note, last_reset_at, created_at,
-		device_limit, speed_up, speed_down) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, *req.Username, randHex(12), uuid.NewString(), randHex(12), limit, exp,
-		nz(strategy, defaultReset), note, now(), now(), ptrOr(req.DeviceLimit, 0), ptrOr(req.SpeedUp, 0), ptrOr(req.SpeedDown, 0))
+		device_limit, conn_limit, speed_up, speed_down) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, *req.Username, randHex(12), uuid.NewString(), randHex(12), limit, exp,
+		nz(strategy, defaultReset), note, now(), now(), ptrOr(req.DeviceLimit, 0), ptrOr(req.ConnLimit, 0), ptrOr(req.SpeedUp, 0), ptrOr(req.SpeedDown, 0))
 	if err != nil {
 		writeErr(w, 400, "Username already exists")
 		return
@@ -837,6 +874,9 @@ func (m *Master) apiUpdateUser(w http.ResponseWriter, r *http.Request) {
 	set := func(col string, v any) { m.db.Exec(`UPDATE users SET `+col+`=? WHERE id=?`, v, id) }
 	if req.DeviceLimit != nil {
 		set("device_limit", *req.DeviceLimit)
+	}
+	if req.ConnLimit != nil {
+		set("conn_limit", *req.ConnLimit)
 	}
 	if req.SpeedUp != nil {
 		set("speed_up", *req.SpeedUp)

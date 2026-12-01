@@ -236,6 +236,30 @@ func (m *Master) onlineByInbound() map[int64]map[string]map[string][]string {
 	return out
 }
 
+// connsByInbound is one user's open connections now as node -> inbound tag -> count.
+func (m *Master) connsByInbound(uid int64) map[string]map[string]int {
+	out := map[string]map[string]int{}
+	m.hub.mu.Lock()
+	sessions := make([]*session, 0, len(m.hub.sessions))
+	for _, s := range m.hub.sessions {
+		sessions = append(sessions, s)
+	}
+	m.hub.mu.Unlock()
+	for _, s := range sessions {
+		_, _, _, online := s.snapshot()
+		for _, u := range online {
+			if parseUserID(u.User) != uid {
+				continue
+			}
+			out[s.nodeID] = map[string]int{}
+			for _, ii := range u.Inbounds {
+				out[s.nodeID][ii.Inbound] += int(ii.Conns)
+			}
+		}
+	}
+	return out
+}
+
 // deviceSet is one user's devices in a limit's scope: device key -> node -> raw IPs.
 type deviceSet map[string]map[string][]string
 

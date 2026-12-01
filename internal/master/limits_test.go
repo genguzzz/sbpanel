@@ -470,3 +470,42 @@ func TestTrafficLimitDevicesAcrossNodes(t *testing.T) {
 		t.Fatalf("user-wide kick: %v", k)
 	}
 }
+
+// Connection caps reach the node: the user's own on their policy, a traffic limit's (even one
+// with no size or device cap) as a group limit for the attached users.
+func TestConnLimitsInSpec(t *testing.T) {
+	m, homeA, _, _ := limitsFixture(t)
+	for _, v := range []map[string]any{{"conn_limit": 4294967297}, {"device_limit": 4294967297}, {"conn_limit": -1}} {
+		if w := hcall(t, m.apiUpdateUser, "PATCH", "/api/users/2", v, "id", "2"); w.Code != 400 {
+			t.Fatalf("%v accepted: %d (would wrap on the node)", v, w.Code)
+		}
+	}
+	if w := hcall(t, m.apiUpdateUser, "PATCH", "/api/users/2", map[string]any{"conn_limit": 300}, "id", "2"); w.Code != 200 {
+		t.Fatalf("set user conn_limit: %d %s", w.Code, w.Body)
+	}
+	if w := hcall(t, m.apiCreateLimit, "POST", "/api/limits", map[string]any{"name": "home", "conn_limit": 50, "inbound_ids": []int64{homeA}}); w.Code != 200 {
+		t.Fatalf("connection-only limit: %d %s", w.Code, w.Body)
+	}
+	m.db.Exec(`INSERT INTO user_rule_limits(user_id, rule_id, traffic_limit) SELECT 1, id, 0 FROM traffic_rules`)
+	spec, err := buildSpec(m.db, "n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pol := map[string]*pb.UserPolicy{}
+	for _, p := range spec.Policies {
+		pol[p.User] = p
+	}
+	if p := pol["2"]; p == nil || p.ConnLimit != 300 || len(p.GroupLimits) != 0 {
+		t.Fatalf("user 2: %v", p)
+	}
+	p := pol["1"]
+	if p == nil || p.ConnLimit != 0 || len(p.GroupLimits) != 1 || p.GroupLimits[0].ConnLimit != 50 || p.GroupLimits[0].DeviceLimit != 0 ||
+		strings.Join(p.GroupLimits[0].Inbounds, ",") != "home-a" || p.KickOldest {
+		t.Fatalf("user 1: %v", p)
+	}
+	var cl int64
+	m.db.QueryRow(`SELECT conn_limit FROM users WHERE id=2`).Scan(&cl)
+	if cl != 300 {
+		t.Fatalf("stored %d", cl)
+	}
+}

@@ -205,6 +205,9 @@ var migrations = []string{
 	CREATE INDEX passkeys_admin ON passkeys(admin)`,
 	// v16: a traffic limit may also cap the devices (source IPs) a user has on its inbounds
 	`ALTER TABLE traffic_rules ADD COLUMN device_limit INTEGER NOT NULL DEFAULT 0`,
+	// v17: caps on a user's open connections (per node): overall and per traffic limit
+	`ALTER TABLE users ADD COLUMN conn_limit INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE traffic_rules ADD COLUMN conn_limit INTEGER NOT NULL DEFAULT 0`,
 }
 
 func migrate(db *sql.DB) error {

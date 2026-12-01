@@ -184,11 +184,13 @@ message OnlineUser {
   string user = 1;
   repeated string ips = 2;
   repeated InboundIPs inbounds = 3; // the same IPs by inbound tag
+  int32 conns = 4;                   // open connections on this node
 }
 
 message InboundIPs {
   string inbound = 1;
   repeated string ips = 2;
+  int32 conns = 3;
 }
 
 message OnlineSnapshot { repeated OnlineUser users = 1; }
@@ -268,15 +270,20 @@ message UserPolicy {
   // At the device limit, a connection from a new IP drops the IP that has been connected
   // the longest instead of being refused. Older nodes ignore it and keep refusing.
   bool kick_oldest = 6;
-  // device limits on sets of inbounds (traffic limits): at most device_limit distinct source
-  // IPs over the listed inbound tags on this node. kick_oldest applies to them too.
+  // limits on sets of inbounds (traffic limits): at most device_limit distinct source IPs and
+  // conn_limit open connections over the listed inbound tags on this node. kick_oldest applies
+  // to devices only; connections over conn_limit are always refused.
   repeated GroupDeviceLimit group_limits = 7;
+  // at most this many of the user's connections (TCP connections + UDP sessions) open at once
+  // on this node; a new one over it is refused. 0 = unlimited.
+  int32 conn_limit = 8;
 }
 
 message GroupDeviceLimit {
   string id = 1; // stable key of the set (the traffic limit's id)
   repeated string inbounds = 2;
   int32 device_limit = 3;
+  int32 conn_limit = 4;
 }
 
 message InboundSpec {

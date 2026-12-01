@@ -387,3 +387,66 @@ func TestDeviceKeyIPv6(t *testing.T) {
 		t.Fatal("another /64 admitted at the limit")
 	}
 }
+
+// A connection limit caps the user's open connections on the node: the next one is refused
+// whatever device it comes from (even with kick_oldest), and a closed one frees its place.
+func TestConnLimit(t *testing.T) {
+	tr := NewTracker()
+	tr.SetPolicies([]*pb.UserPolicy{{User: "1", ConnLimit: 2, KickOldest: true}})
+	open := func(ip string) *connRec {
+		r := &connRec{id: tr.nextID.Add(1), user: "1", srcIP: ip, inbound: "main", closer: &fakeCloser{}}
+		if !tr.admit(r, tr.policy("1")) {
+			return nil
+		}
+		return r
+	}
+	a, b := open("1.1.1.1"), open("1.1.1.1")
+	if a == nil || b == nil {
+		t.Fatal("connections within the limit refused")
+	}
+	if open("1.1.1.1") != nil || open("2.2.2.2") != nil {
+		t.Fatal("a third connection admitted")
+	}
+	if a.closer.(*fakeCloser).closed || b.closer.(*fakeCloser).closed {
+		t.Fatal("open connections closed by a refused one")
+	}
+	tr.leave(a)
+	if open("2.2.2.2") == nil {
+		t.Fatal("refused after a connection closed")
+	}
+	tr.SetPolicies(nil)
+	if open("3.3.3.3") == nil {
+		t.Fatal("refused with no limit")
+	}
+}
+
+// A traffic limit's connection cap counts only connections on its inbounds; the user's own cap
+// counts all of them. Counts empty when everything closes.
+func TestGroupConnLimit(t *testing.T) {
+	tr := NewTracker()
+	tr.SetPolicies([]*pb.UserPolicy{{User: "1", ConnLimit: 3, GroupLimits: []*pb.GroupDeviceLimit{{Id: "7", Inbounds: []string{"home"}, ConnLimit: 1}}}})
+	var open []*connRec
+	try := func(inbound string) bool {
+		r := &connRec{id: tr.nextID.Add(1), user: "1", srcIP: "1.1.1.1", inbound: inbound}
+		if !tr.admit(r, tr.policy("1")) {
+			return false
+		}
+		open = append(open, r)
+		return true
+	}
+	if !try("home") || try("home") {
+		t.Fatal("home: want 1 connection, then refused")
+	}
+	if !try("main") || !try("main") || try("main") {
+		t.Fatal("user-wide: want 3 in all, then refused")
+	}
+	if got := tr.conns["1\x007"]; got != 1 {
+		t.Fatalf("home count %d", got)
+	}
+	for _, r := range open {
+		tr.leave(r)
+	}
+	if len(tr.conns) != 0 || len(tr.ips) != 0 {
+		t.Fatalf("counts not freed: %v %v", tr.conns, tr.ips)
+	}
+}

@@ -558,7 +558,7 @@ const presets = [
   { id: 'free', get label() { return tr(D).pFree }, get hint() { return tr(D).pFreeHint }, limit: '', unit: 'GB', days: 0, reset: 'month_rolling' },
 ] as const
 
-type FormState = { username: string; limit: string; unit: 'GB' | 'TB'; exp: string; reset: string; devices: string; up: string; down: string; note: string; gids: number[]; profile: string; lims: { id: number; size: string }[] }
+type FormState = { username: string; limit: string; unit: 'GB' | 'TB'; exp: string; reset: string; devices: string; conns: string; up: string; down: string; note: string; gids: number[]; profile: string; lims: { id: number; size: string }[] }
 
 /** Create (u undefined) or edit a user. Creating ends on a "created" view with the subscription link. */
 function UserForm({ u, groups, users, isOpen, onClose, onOpen }: { u?: User; groups: Group[]; users: User[]; isOpen: boolean; onClose: () => void; onOpen?: (id: number) => void }) {
@@ -570,7 +570,7 @@ function UserForm({ u, groups, users, isOpen, onClose, onOpen }: { u?: User; gro
     return {
       username: u?.username ?? '', limit: tb ? String(u!.traffic_limit / (1024 * GB)) : gb(u?.traffic_limit ?? 0), unit: tb ? 'TB' : 'GB',
       exp: u?.expire_at ? ymd(new Date(u.expire_at * 1000)) : '', reset: u ? (u.reset_strategy || 'none') : 'month_rolling',
-      devices: u?.device_limit ? String(u.device_limit) : '', up: toMbps(u?.speed_up ?? 0), down: toMbps(u?.speed_down ?? 0),
+      devices: u?.device_limit ? String(u.device_limit) : '', conns: u?.conn_limit ? String(u.conn_limit) : '', up: toMbps(u?.speed_up ?? 0), down: toMbps(u?.speed_down ?? 0),
       note: u?.note ?? '', gids: u?.group_ids ?? groups.filter((g) => g.is_default).map((g) => g.id), profile: String(u?.sub_profile_id ?? 0),
       lims: (u?.limits ?? []).map((l) => ({ id: l.id, size: l.traffic_limit ? String(+(l.traffic_limit / GB).toFixed(2)) : '' })),
     }
@@ -596,9 +596,11 @@ function UserForm({ u, groups, users, isOpen, onClose, onOpen }: { u?: User; gro
   })()
   const devN = f.devices.trim() ? Number(f.devices) : 0
   const devErr = !Number.isInteger(devN) || devN < 0 ? t.nonNegInt : ''
+  const connN = f.conns.trim() ? Number(f.conns) : 0
+  const connErr = !Number.isInteger(connN) || connN < 0 ? t.nonNegInt : ''
   const dirty = !created && JSON.stringify(f) !== initial
   const limSets = f.lims.map((l) => ({ id: l.id, traffic_limit: l.size.trim() ? parseSize(l.size) : 0 }))
-  const valid = !!f.username && !nameErr && !Number.isNaN(limitBytes) && !devErr && limSets.every((l) => !Number.isNaN(l.traffic_limit))
+  const valid = !!f.username && !nameErr && !Number.isNaN(limitBytes) && !devErr && !connErr && limSets.every((l) => !Number.isNaN(l.traffic_limit))
 
   const applyPreset = (id: string) => {
     const p = presets.find((x) => x.id === id)!
@@ -611,7 +613,7 @@ function UserForm({ u, groups, users, isOpen, onClose, onOpen }: { u?: User; gro
     setBusy(true); setErr('')
     const body = {
       username: f.username, traffic_limit: limitBytes, expire_at: f.exp ? Math.floor(new Date(f.exp + 'T23:59:59').getTime() / 1000) : 0,
-      reset_strategy: f.reset, device_limit: devN, speed_up: fromMbps(f.up), speed_down: fromMbps(f.down), note: f.note, group_ids: f.gids, sub_profile_id: Number(f.profile), limits: limSets,
+      reset_strategy: f.reset, device_limit: devN, conn_limit: connN, speed_up: fromMbps(f.up), speed_down: fromMbps(f.down), note: f.note, group_ids: f.gids, sub_profile_id: Number(f.profile), limits: limSets,
     }
     try {
       let id: number
@@ -680,8 +682,9 @@ function UserForm({ u, groups, users, isOpen, onClose, onOpen }: { u?: User; gro
             </div>
             <span className="text-xs text-muted">{f.exp ? t.expiresAt(f.exp, expiresIn(Math.floor(new Date(f.exp + 'T23:59:59').getTime() / 1000))) : t.neverExpires}</span>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Field label={t.deviceLimit} value={f.devices} onChange={(v) => set('devices', v)} placeholder={t.unlimited} inputMode="numeric" isInvalid={!!devErr} errorMessage={devErr} />
+            <Field label={t.connLimit} value={f.conns} onChange={(v) => set('conns', v)} placeholder={t.unlimited} inputMode="numeric" isInvalid={!!connErr} errorMessage={connErr} description={t.connLimitDesc} />
             <Field label={t.upMbps} value={f.up} onChange={(v) => set('up', v)} placeholder={t.unlimited} inputMode="decimal" />
             <Field label={t.downMbps} value={f.down} onChange={(v) => set('down', v)} placeholder={t.unlimited} inputMode="decimal" />
           </div>
@@ -874,8 +877,9 @@ function UserDrawer({ id, isOpen, groups, ids, tab, onTab, onNav, onClose, onAct
                 {[7, 30, 90].map((n) => <QuickChip key={n} onPress={() => run([u.id], 'extend_days', n, t.extended(u.username, n)).catch(() => {})}>{t.plusDays(n)}</QuickChip>)}
                 <QuickChip isDisabled={!u.expire_at} onPress={() => patch(u, { expire_at: 0 }, t.neverExpire(u.username)).catch(() => {})}>{t.never}</QuickChip>
               </>} />
-            <Box label={t.speed} value={`${mbps(u.speed_up)} / ${mbps(u.speed_down)}`} sub={t.devicesOf(u.device_limit || t.unlimited)} />
-            <Box label={t.onlineDevices} value={String(u.online_ips)} sub={t.lifetime(bytes(u.life_down + u.life_up))} />
+            <Box label={t.speed} value={`${mbps(u.speed_up)} / ${mbps(u.speed_down)}`} sub={`${t.devicesOf(u.device_limit || t.unlimited)} · ${t.connsOf(u.conn_limit || t.unlimited)}`} />
+            <Box label={t.onlineDevices} value={`${u.online_ips} · ${t.connsNow(u.online_conns ?? 0)}`}
+              sub={u.conn_limit ? t.connsPeak(u.online_conns_node ?? 0, u.conn_limit) : t.lifetime(bytes(u.life_down + u.life_up))} />
           </div>
           <div className="flex flex-wrap gap-1.5">
             {u.group_ids.length ? u.group_ids.map((g) => <Badge key={g} tone="accent">{gname.get(g) ?? g}</Badge>) : <Badge tone="bad">{t.noGroupBadge}</Badge>}
@@ -983,6 +987,7 @@ function LimitRow({ uid, l }: { uid: number; l: UserLimit }) {
       {l.traffic_limit > 0 && <Progress value={l.exhausted ? 100 : pct} />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
         {l.device_limit > 0 && <span className={cx('tabular', l.devices_online >= l.device_limit && 'text-warn')}>{t.devicesNow(l.devices_online, l.device_limit)}</span>}
+        {l.conn_limit > 0 && <span className="tabular">{t.connsNow(l.conns_online, l.conn_limit)}</span>}
         <span>{l.period === 'month' ? t.resetsOn(date(l.next_reset)) : t.resetsCycle}</span>
         {l.override && <span>{t.def(bytes(l.default_limit))}</span>}
         <span className="flex-1" />
@@ -1026,7 +1031,7 @@ function SetLimits({ ids, isOpen, onClose, onSubmit }: { ids: number[]; isOpen: 
       {limits.data && limits.data.length === 0 ? <Empty title={t.noPresets} action={<a className="text-[13px] text-accent hover:underline" href={href('limits')}>{t.makePreset}</a>} /> : (
         <div className="flex flex-col gap-4">
           <Select label={t.preset} value={rid} onChange={setRid}
-            options={(limits.data ?? []).map((l) => ({ id: String(l.id), label: `${l.name} · ${l.traffic_limit ? bytes(l.traffic_limit) : t.noSize}${l.device_limit ? ` · ${t.devicesPer(l.device_limit)}` : ''}` }))} />
+            options={(limits.data ?? []).map((l) => ({ id: String(l.id), label: `${l.name} · ${l.traffic_limit ? bytes(l.traffic_limit) : t.noSize}${l.device_limit ? ` · ${t.devicesPer(l.device_limit)}` : ''}${l.conn_limit ? ` · ${t.connsPer(l.conn_limit)}` : ''}` }))} />
           <Segmented label={t.preset} value={mode} onChange={setMode} options={[{ id: 'attach', label: t.doAttach }, { id: 'remove', label: t.doRemove }]} />
           {mode === 'attach' && <Field label={t.customOpt} value={size} onChange={setSize} inputMode="decimal" placeholder={sel ? String(+(sel.traffic_limit / GB).toFixed(2)) : ''}
             description={size.trim() && v > 0 ? `= ${bytes(v)}` : sel ? t.def(bytes(sel.traffic_limit)) : undefined} isInvalid={Number.isNaN(v)} errorMessage={t.limitBad} />}
@@ -1054,7 +1059,7 @@ function LimitPicker({ value, onChange }: { value: { id: number; size: string }[
             return (
               <div key={l.id} className="flex flex-col gap-1.5">
                 <Checkbox isSelected={!!cur} onChange={(on) => onChange(on ? [...value, { id: l.id, size: '' }] : value.filter((x) => x.id !== l.id))}>
-                  <span>{l.name}<span className="ml-2 text-xs text-muted">{l.traffic_limit ? bytes(l.traffic_limit) : t.noSize}{l.device_limit > 0 && <> · {t.devicesPer(l.device_limit)}</>} · {l.period === 'month' ? t.monthly(l.reset_day) : t.withCycle}</span></span>
+                  <span>{l.name}<span className="ml-2 text-xs text-muted">{l.traffic_limit ? bytes(l.traffic_limit) : t.noSize}{l.device_limit > 0 && <> · {t.devicesPer(l.device_limit)}</>}{l.conn_limit > 0 && <> · {t.connsPer(l.conn_limit)}</>} · {l.period === 'month' ? t.monthly(l.reset_day) : t.withCycle}</span></span>
                 </Checkbox>
                 {cur && <div className="pl-6"><Field hideLabel label={t.formSize} value={cur.size} placeholder={`${t.formSize}: ${+(l.traffic_limit / GB).toFixed(2)} GB`} inputMode="decimal"
                   onChange={(s) => onChange(value.map((x) => (x.id === l.id ? { ...x, size: s } : x)))}

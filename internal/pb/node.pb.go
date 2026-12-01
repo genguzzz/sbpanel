@@ -1596,6 +1596,7 @@ type OnlineUser struct {
 	User          string                 `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
 	Ips           []string               `protobuf:"bytes,2,rep,name=ips,proto3" json:"ips,omitempty"`
 	Inbounds      []*InboundIPs          `protobuf:"bytes,3,rep,name=inbounds,proto3" json:"inbounds,omitempty"` // the same IPs by inbound tag
+	Conns         int32                  `protobuf:"varint,4,opt,name=conns,proto3" json:"conns,omitempty"`      // open connections on this node
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1651,10 +1652,18 @@ func (x *OnlineUser) GetInbounds() []*InboundIPs {
 	return nil
 }
 
+func (x *OnlineUser) GetConns() int32 {
+	if x != nil {
+		return x.Conns
+	}
+	return 0
+}
+
 type InboundIPs struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Inbound       string                 `protobuf:"bytes,1,opt,name=inbound,proto3" json:"inbound,omitempty"`
 	Ips           []string               `protobuf:"bytes,2,rep,name=ips,proto3" json:"ips,omitempty"`
+	Conns         int32                  `protobuf:"varint,3,opt,name=conns,proto3" json:"conns,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1701,6 +1710,13 @@ func (x *InboundIPs) GetIps() []string {
 		return x.Ips
 	}
 	return nil
+}
+
+func (x *InboundIPs) GetConns() int32 {
+	if x != nil {
+		return x.Conns
+	}
+	return 0
 }
 
 type OnlineSnapshot struct {
@@ -2378,9 +2394,13 @@ type UserPolicy struct {
 	// At the device limit, a connection from a new IP drops the IP that has been connected
 	// the longest instead of being refused. Older nodes ignore it and keep refusing.
 	KickOldest bool `protobuf:"varint,6,opt,name=kick_oldest,json=kickOldest,proto3" json:"kick_oldest,omitempty"`
-	// device limits on sets of inbounds (traffic limits): at most device_limit distinct source
-	// IPs over the listed inbound tags on this node. kick_oldest applies to them too.
-	GroupLimits   []*GroupDeviceLimit `protobuf:"bytes,7,rep,name=group_limits,json=groupLimits,proto3" json:"group_limits,omitempty"`
+	// limits on sets of inbounds (traffic limits): at most device_limit distinct source IPs and
+	// conn_limit open connections over the listed inbound tags on this node. kick_oldest applies
+	// to devices only; connections over conn_limit are always refused.
+	GroupLimits []*GroupDeviceLimit `protobuf:"bytes,7,rep,name=group_limits,json=groupLimits,proto3" json:"group_limits,omitempty"`
+	// at most this many of the user's connections (TCP connections + UDP sessions) open at once
+	// on this node; a new one over it is refused. 0 = unlimited.
+	ConnLimit     int32 `protobuf:"varint,8,opt,name=conn_limit,json=connLimit,proto3" json:"conn_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2464,11 +2484,19 @@ func (x *UserPolicy) GetGroupLimits() []*GroupDeviceLimit {
 	return nil
 }
 
+func (x *UserPolicy) GetConnLimit() int32 {
+	if x != nil {
+		return x.ConnLimit
+	}
+	return 0
+}
+
 type GroupDeviceLimit struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // stable key of the set (the traffic limit's id)
 	Inbounds      []string               `protobuf:"bytes,2,rep,name=inbounds,proto3" json:"inbounds,omitempty"`
 	DeviceLimit   int32                  `protobuf:"varint,3,opt,name=device_limit,json=deviceLimit,proto3" json:"device_limit,omitempty"`
+	ConnLimit     int32                  `protobuf:"varint,4,opt,name=conn_limit,json=connLimit,proto3" json:"conn_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2520,6 +2548,13 @@ func (x *GroupDeviceLimit) GetInbounds() []string {
 func (x *GroupDeviceLimit) GetDeviceLimit() int32 {
 	if x != nil {
 		return x.DeviceLimit
+	}
+	return 0
+}
+
+func (x *GroupDeviceLimit) GetConnLimit() int32 {
+	if x != nil {
+		return x.ConnLimit
 	}
 	return 0
 }
@@ -3105,16 +3140,18 @@ const file_node_v1_node_proto_rawDesc = "" +
 	"\vApplyResult\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"k\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\x81\x01\n" +
 	"\n" +
 	"OnlineUser\x12\x12\n" +
 	"\x04user\x18\x01 \x01(\tR\x04user\x12\x10\n" +
 	"\x03ips\x18\x02 \x03(\tR\x03ips\x127\n" +
-	"\binbounds\x18\x03 \x03(\v2\x1b.sbpanel.node.v1.InboundIPsR\binbounds\"8\n" +
+	"\binbounds\x18\x03 \x03(\v2\x1b.sbpanel.node.v1.InboundIPsR\binbounds\x12\x14\n" +
+	"\x05conns\x18\x04 \x01(\x05R\x05conns\"N\n" +
 	"\n" +
 	"InboundIPs\x12\x18\n" +
 	"\ainbound\x18\x01 \x01(\tR\ainbound\x12\x10\n" +
-	"\x03ips\x18\x02 \x03(\tR\x03ips\"C\n" +
+	"\x03ips\x18\x02 \x03(\tR\x03ips\x12\x14\n" +
+	"\x05conns\x18\x03 \x01(\x05R\x05conns\"C\n" +
 	"\x0eOnlineSnapshot\x121\n" +
 	"\x05users\x18\x01 \x03(\v2\x1b.sbpanel.node.v1.OnlineUserR\x05users\"+\n" +
 	"\rSpecAvailable\x12\x1a\n" +
@@ -3162,7 +3199,7 @@ const file_node_v1_node_proto_rawDesc = "" +
 	"\x04sans\x18\x05 \x03(\tR\x04sans\x12\x16\n" +
 	"\x06issuer\x18\x06 \x01(\tR\x06issuer\x12 \n" +
 	"\vfingerprint\x18\a \x01(\tR\vfingerprint\x12\x14\n" +
-	"\x05error\x18\b \x01(\tR\x05error\"\x8f\x02\n" +
+	"\x05error\x18\b \x01(\tR\x05error\"\xae\x02\n" +
 	"\n" +
 	"UserPolicy\x12\x12\n" +
 	"\x04user\x18\x01 \x01(\tR\x04user\x12\x19\n" +
@@ -3173,11 +3210,15 @@ const file_node_v1_node_proto_rawDesc = "" +
 	"\x10blocked_inbounds\x18\x05 \x03(\tR\x0fblockedInbounds\x12\x1f\n" +
 	"\vkick_oldest\x18\x06 \x01(\bR\n" +
 	"kickOldest\x12D\n" +
-	"\fgroup_limits\x18\a \x03(\v2!.sbpanel.node.v1.GroupDeviceLimitR\vgroupLimits\"a\n" +
+	"\fgroup_limits\x18\a \x03(\v2!.sbpanel.node.v1.GroupDeviceLimitR\vgroupLimits\x12\x1d\n" +
+	"\n" +
+	"conn_limit\x18\b \x01(\x05R\tconnLimit\"\x80\x01\n" +
 	"\x10GroupDeviceLimit\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\binbounds\x18\x02 \x03(\tR\binbounds\x12!\n" +
-	"\fdevice_limit\x18\x03 \x01(\x05R\vdeviceLimit\"\x96\x02\n" +
+	"\fdevice_limit\x18\x03 \x01(\x05R\vdeviceLimit\x12\x1d\n" +
+	"\n" +
+	"conn_limit\x18\x04 \x01(\x05R\tconnLimit\"\x96\x02\n" +
 	"\vInboundSpec\x12\x10\n" +
 	"\x03tag\x18\x01 \x01(\tR\x03tag\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12!\n" +
