@@ -59,7 +59,7 @@ export function OverviewPage() {
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <Card title={t.topUsers}>
           <ShareList rows={(o?.top_users ?? []).map((r) => ({ key: r.key, label: r.label, value: r.up + r.down }))}
-            onSelect={(k) => go('users', { id: k })} emptyText={t.noUserTraffic} />
+            onSelect={(k) => go('traffic', { user: k })} emptyText={t.noUserTraffic} />
         </Card>
         <Card title={t.topDomains}>
           <ShareList mono rows={(o?.top_domains ?? []).map((r) => ({ key: r.key, label: r.label, value: r.up + r.down }))}

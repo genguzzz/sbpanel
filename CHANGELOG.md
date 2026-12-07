@@ -5,6 +5,8 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ## Unreleased
 
+## v0.4.8 - 2026-12-07
+
 ### New
 - Connection limits: cap how many proxied connections (to websites, TCP connections plus UDP
   sessions) a user may have open at once. Set "Connection limit" on a user for all their
@@ -23,6 +25,8 @@ from the release's section here (`tools/dist`); a tag without a section fails to
   connection limits) right away, instead of only after the next change made in the panel.
 
 ### Changes
+- Clicking a user in the overview's "Top users" list opens Traffic analysis filtered to that
+  user, instead of the Users page.
 - Device limits count an IPv6 /64 as one device, so a phone rotating through temporary IPv6
   addresses no longer uses up several slots. The users list counts online devices the same way.
   Update nodes along with the panel: older nodes ignore connection limits and preset device caps,
