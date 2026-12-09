@@ -6,7 +6,7 @@
 #   docker run -d --network host -e SBM_WEB=127.0.0.1:8080 -v sbmaster:/var/lib/sbmaster ghcr.io/genguzzz/sbpanel
 #   docker run -d --network host -v sbnode:/var/lib/sbnode \
 #     -e SBN_MASTER=... -e SBN_TOKEN=... -e SBN_CA_SHA256=... ghcr.io/genguzzz/sbpanel node
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata curl tar
 COPY deploy/docker/entrypoint.sh /usr/local/bin/sbpanel-entrypoint
 # SBP_CONTAINER: the panel's binary swap doesn't apply; upgrades come from a container restart
