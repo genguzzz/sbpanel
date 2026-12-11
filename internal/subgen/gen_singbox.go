@@ -85,7 +85,7 @@ func singboxSections(c *Compiled) map[string]string {
 			}
 			for _, ref := range refs {
 				sets = append(sets, map[string]any{"type": "remote", "tag": ref.Tag, "format": ref.Format, "url": ref.URL,
-					"download_detour": "direct", "update_interval": fmt.Sprintf("%dh", orI(r.Set.Remote.Interval, 86400)/3600)})
+					"download_detour": tag(c.downloadVia()), "update_interval": fmt.Sprintf("%dh", orI(r.Set.Remote.Interval, 86400)/3600)})
 				emit(map[string]any{"rule_set": []string{ref.Tag}}, r.Target, ref.IPRule)
 			}
 		}
@@ -103,7 +103,7 @@ func singboxSections(c *Compiled) map[string]string {
 				for _, v := range m.Values {
 					t := r.Set.ID + "-" + kind + "-" + v
 					sets = append(sets, map[string]any{"type": "remote", "tag": t, "format": "binary",
-						"url": Mirrored(c.Mirror, fmt.Sprintf("%s/%s/%s.srs", singBase, kind, strings.ToLower(v))), "download_detour": "direct"})
+						"url": Mirrored(c.Mirror, fmt.Sprintf("%s/%s/%s.srs", singBase, kind, strings.ToLower(v))), "download_detour": tag(c.downloadVia())})
 					emit(map[string]any{"rule_set": []string{t}}, r.Target, kind == "geoip")
 				}
 			default:
@@ -151,7 +151,7 @@ func singboxSections(c *Compiled) map[string]string {
 			if gs := c.dnsGeosite(id); gs != "" {
 				tags = append(tags, id+"-dns")
 				sets = append(sets, map[string]any{"type": "remote", "tag": id + "-dns", "format": "binary",
-					"url": Mirrored(c.Mirror, fmt.Sprintf("%s/geosite/%s.srs", singBase, gs)), "download_detour": "direct"})
+					"url": Mirrored(c.Mirror, fmt.Sprintf("%s/geosite/%s.srs", singBase, gs)), "download_detour": tag(c.downloadVia())})
 			}
 		}
 		if len(tags) > 0 {

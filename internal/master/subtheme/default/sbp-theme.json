@@ -21,7 +21,7 @@
     { "type": "title", "label": { "en": "Content", "zh-CN": "内容" } },
     { "key": "show_node_address", "type": "switch", "label": { "en": "Show node address and port", "zh-CN": "显示节点地址与端口" }, "default": true },
     { "key": "show_node_qr", "type": "switch", "label": { "en": "QR code button on node cards", "zh-CN": "节点卡片显示二维码按钮" }, "default": true },
-    { "key": "clients", "type": "multiselect", "label": { "en": "Clients to show", "zh-CN": "显示的客户端" }, "default": ["singbox", "mihomo", "shadowrocket", "hiddify", "v2rayng", "nekobox", "stash"],
+    { "key": "clients", "type": "multiselect", "label": { "en": "Clients to show", "zh-CN": "显示的客户端" }, "default": ["singbox", "mihomo", "cmfa", "shadowrocket", "hiddify", "v2rayng", "nekobox", "stash"],
       "options": "$clients" },
     { "key": "footer", "type": "text", "label": { "en": "Footer text", "zh-CN": "页脚文字" }, "default": "", "maxLength": 200 }
   ]

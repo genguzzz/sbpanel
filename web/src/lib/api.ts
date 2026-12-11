@@ -181,7 +181,8 @@ export type SiteSettings = Settings & {
 
 /** The clients the server knows how to deep-link (mirrors subClients in internal/master/subdata.go). */
 export const SUB_CLIENTS = [
-  { id: 'singbox', label: 'sing-box' }, { id: 'mihomo', label: 'Clash Verge / mihomo' }, { id: 'shadowrocket', label: 'Shadowrocket' },
+  { id: 'singbox', label: 'sing-box' }, { id: 'mihomo', label: 'Clash Verge / mihomo' }, { id: 'cmfa', label: 'Clash Meta for Android' },
+  { id: 'shadowrocket', label: 'Shadowrocket' },
   { id: 'hiddify', label: 'Hiddify' }, { id: 'stash', label: 'Stash' }, { id: 'v2rayng', label: 'v2rayNG' }, { id: 'nekobox', label: 'NekoBox' },
 ]
 

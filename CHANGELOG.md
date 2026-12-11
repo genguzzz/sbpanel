@@ -5,6 +5,16 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ## Unreleased
 
+### New
+- The subscription page has a one-tap import for Clash Meta for Android. Android visitors no longer
+  get "Clash Verge / mihomo" (a desktop client) offered as an Android app.
+
+### Fixes
+- Clash (mihomo) and sing-box clients now download routing rule lists through the proxy group
+  instead of directly. GitHub is often unreachable from mainland China; a failed first download
+  left the rule lists empty for a day, so mainland sites (WeChat, for one) went through the proxy
+  instead of direct. With a GitHub mirror set for rule lists, downloads still go direct.
+
 ## v0.4.9 - 2026-12-16
 
 ### Fixes

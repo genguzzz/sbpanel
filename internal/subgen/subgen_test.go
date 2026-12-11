@@ -285,3 +285,26 @@ func TestNameDedupAndCaps(t *testing.T) {
 		t.Fatal("mihomo reality")
 	}
 }
+
+// Rule lists are fetched through the proxy group (GitHub is often unreachable directly from
+// mainland networks, leaving rule sets empty), or directly when the admin set a mirror.
+func TestRuleListDownloadVia(t *testing.T) {
+	for _, tc := range []struct {
+		mirror, mihomo, singbox string
+	}{
+		{"", `"proxy":"🚀 节点选择"`, `"download_detour": "🚀 节点选择"`},
+		{"https://ghfast.top/", `"proxy":"DIRECT"`, `"download_detour": "direct"`},
+	} {
+		p := StandardPreset()
+		p.Mirror = tc.mirror
+		for client, want := range map[string]string{"mihomo": tc.mihomo, "singbox": tc.singbox} {
+			r, err := Render(client, p, SampleEndpoints(), Meta{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if body := string(r.Body); !strings.Contains(body, want) || (client == "mihomo" && tc.mirror == "" && strings.Contains(body, `"proxy":"DIRECT"`)) {
+				t.Errorf("%s, mirror %q: want %s", client, tc.mirror, want)
+			}
+		}
+	}
+}

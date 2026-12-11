@@ -103,6 +103,27 @@ func (c *Compiled) dnsGeosite(id string) string {
 	return Catalog[rs.Remote.Catalog].Geosite
 }
 
+// downloadVia names the policy rule lists are fetched through. They live on GitHub, which
+// mainland networks often can't reach directly: a failed first download leaves the rule set
+// empty until the next update interval (a day), and everything it should send direct (China
+// sites, their DNS) falls through to the final proxy meanwhile. So fetch through the main
+// proxy group ("proxy", else the fallback group), unless the admin set a mirror, which is
+// there to be reached directly. "DIRECT" when there is no proxy group.
+func (c *Compiled) downloadVia() string {
+	if c.Mirror != "" {
+		return "DIRECT"
+	}
+	for _, g := range c.Groups {
+		if g.ID == "proxy" {
+			return g.Name
+		}
+	}
+	if c.Final != "REJECT" {
+		return c.Final
+	}
+	return "DIRECT"
+}
+
 func (c *Compiled) warn(f string, a ...any) { c.Warnings = append(c.Warnings, fmt.Sprintf(f, a...)) }
 
 // Validate checks the profile is self-consistent (ids, references, cycles, regexes, URLs).

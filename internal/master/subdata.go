@@ -31,9 +31,15 @@ var subClients = []subClient{
 		link: func(s, n string) string {
 			return "sing-box://import-remote-profile?url=" + url.QueryEscape(addQuery(s, "format=singbox")) + "#" + url.PathEscape(n)
 		}},
-	{ID: "mihomo", Name: "Clash Verge / mihomo", Platforms: []string{"windows", "macos", "linux", "android"}, Download: "https://github.com/clash-verge-rev/clash-verge-rev/releases",
+	{ID: "mihomo", Name: "Clash Verge / mihomo", Platforms: []string{"windows", "macos", "linux"}, Download: "https://github.com/clash-verge-rev/clash-verge-rev/releases",
 		link: func(s, n string) string {
 			return "clash://install-config?url=" + url.QueryEscape(addQuery(s, "format=mihomo")) + "&name=" + url.QueryEscape(n)
+		}},
+	// Clash Meta for Android registers clashmeta:// (and clash://); its own scheme so it opens
+	// even when another Clash client also claims clash://.
+	{ID: "cmfa", Name: "Clash Meta for Android", Platforms: []string{"android"}, Download: "https://github.com/MetaCubeX/ClashMetaForAndroid/releases",
+		link: func(s, n string) string {
+			return "clashmeta://install-config?url=" + url.QueryEscape(addQuery(s, "format=mihomo")) + "&name=" + url.QueryEscape(n)
 		}},
 	{ID: "surge", Name: "Surge", Platforms: []string{"ios", "macos"}, Download: "https://apps.apple.com/app/id1442620678",
 		link: func(s, n string) string {

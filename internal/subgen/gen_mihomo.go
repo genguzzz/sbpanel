@@ -63,7 +63,7 @@ func mihomoSections(c *Compiled) map[string]string {
 				}
 				providers++
 				m := map[string]any{"type": "http", "behavior": ref.Behavior, "format": ref.Format, "url": ref.URL,
-					"interval": orI(r.Set.Remote.Interval, 86400), "proxy": "DIRECT"}
+					"interval": orI(r.Set.Remote.Interval, 86400), "proxy": c.downloadVia()}
 				rp.WriteString("  " + jstr(ref.Tag) + ": " + jstr(m) + "\n")
 				s := "RULE-SET," + ref.Tag + "," + r.Target
 				if ref.IPRule && !r.ResolveIP {
