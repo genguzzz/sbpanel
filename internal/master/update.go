@@ -279,7 +279,7 @@ func newer(latest *updater.Release, v string) bool {
 func (m *Master) updateState() updateOut {
 	u := m.upd
 	u.mu.Lock()
-	out := updateOut{Current: Version, Latest: u.latest, CheckedAt: u.checkedAt, CheckError: u.checkErr, Job: u.master}
+	out := updateOut{Current: Version, Latest: u.latest, CheckedAt: u.checkedAt, CheckError: u.checkErr, Job: u.master, Nodes: []nodeUpdate{}}
 	jobs := map[string]*job{}
 	for k, v := range u.nodeJobs {
 		jobs[k] = v

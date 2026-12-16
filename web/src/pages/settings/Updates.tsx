@@ -32,7 +32,7 @@ export function UpdatesSettings() {
   const [ask, setAsk] = useState<Ask | null>(null)
   const q = useQuery({ ...updateQuery(true), refetchInterval: (qq) => {
     const d = qq.state.data
-    const nodeBusy = d?.nodes.some((n) => n.job || n.status?.state === 'downloading' || n.status?.state === 'applying')
+    const nodeBusy = (d?.nodes ?? []).some((n) => n.job || n.status?.state === 'downloading' || n.status?.state === 'applying')
     return watch || d?.running || (d?.job && d.job.state !== 'failed') || nodeBusy ? 2000 : 60_000
   } })
   const d = q.data
@@ -66,9 +66,10 @@ export function UpdatesSettings() {
   const nodes = useAction({
     fn: (b: { ids?: string[]; outdated?: boolean; rollback?: boolean }) => api<{ nodes: { name: string; ok: boolean; reason?: string }[] }>('/update/nodes', { method: 'POST', body: b }),
     onSuccess: (r) => {
-      const bad = r.nodes.filter((n) => !n.ok)
+      const sent = r.nodes ?? []
+      const bad = sent.filter((n) => !n.ok)
       if (bad.length) toast('bad', bad.map((n) => `${n.name}: ${n.reason}`).join('\n'))
-      if (bad.length < r.nodes.length) toast('good', t.sent)
+      if (bad.length < sent.length) toast('good', t.sent)
       qc.invalidateQueries({ queryKey: ['update'] })
     },
   })
@@ -82,7 +83,8 @@ export function UpdatesSettings() {
   const dev = !d.release
   const offer = latest && latest.tag !== d.current && (d.has_update || dev)
   const busyPanel = !!watch || d.running || (d.job && d.job.state !== 'failed')
-  const outdated = d.nodes.filter((n) => n.online && n.supported && latest && n.version !== latest.tag && (n.has_update || !n.release))
+  const list = d.nodes ?? []
+  const outdated = list.filter((n) => n.online && n.supported && latest && n.version !== latest.tag && (n.has_update || !n.release))
 
   return (
     <div className="flex flex-col gap-4">
@@ -153,7 +155,7 @@ export function UpdatesSettings() {
       <Card title={t.nodes} pad={false} action={outdated.length > 0 && latest && (
         <Button size="sm" variant="primary" onPress={() => setAsk({ kind: 'nodes', ids: null })}>{t.upgradeAll(outdated.length)}</Button>
       )}>
-        {d.nodes.length === 0 ? <div className="py-10 text-center text-[13px] text-muted">{t.noNodes}</div> : (
+        {list.length === 0 ? <div className="py-10 text-center text-[13px] text-muted">{t.noNodes}</div> : (
           <div className="overflow-x-auto">
             <table className="w-full text-[13px]">
               <thead className="text-left text-xs text-subtle">
@@ -165,7 +167,7 @@ export function UpdatesSettings() {
                 </tr>
               </thead>
               <tbody>
-                {d.nodes.map((n) => (
+                {list.map((n) => (
                   <tr key={n.id} className="border-b align-top last:border-0">
                     <td className="px-5 py-2.5"><div className="font-medium">{n.name}</div><div className="text-xs text-muted">{n.arch || '—'}</div></td>
                     <td className="px-3 py-2.5 whitespace-nowrap">

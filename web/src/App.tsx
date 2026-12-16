@@ -275,7 +275,7 @@ function PoweredBy() {
 function UpdatePill() {
   const q = useQuery({ queryKey: ['update'], queryFn: () => api<UpdateState>('/update'), refetchInterval: 10 * 60_000, retry: false })
   const d = q.data
-  const behind = d?.nodes.filter((n) => n.has_update).length ?? 0
+  const behind = (d?.nodes ?? []).filter((n) => n.has_update).length
   if (!d?.latest || !(d.has_update || behind)) return null
   const label = d.has_update ? tr(U).pill(d.latest.tag) : tr(U).pillNodes(behind, d.latest.tag)
   return (
