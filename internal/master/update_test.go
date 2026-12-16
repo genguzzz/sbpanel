@@ -1,6 +1,8 @@
 package master
 
 import (
+	"encoding/json"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -72,5 +74,20 @@ func TestSettleNodeUpgradeRecordsOnce(t *testing.T) {
 	m.settleNodeUpgrade("n1", st, done) // a second poll: already settled
 	if m.upd.nodeStat["n1"] != done || m.eventCount("node_upgraded") != 1 {
 		t.Fatalf("stat %+v, events %d", m.upd.nodeStat["n1"], m.eventCount("node_upgraded"))
+	}
+}
+
+// A panel without nodes lists them as [], not null: the web UI reads the array on every page.
+func TestUpdateWithoutNodes(t *testing.T) {
+	m := newTestMaster(t)
+	m.upd = newUpdates()
+	w := httptest.NewRecorder()
+	m.apiUpdate(w, httptest.NewRequest("GET", "/api/update", nil))
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != 200 || string(out["nodes"]) != "[]" {
+		t.Fatalf("status %d, nodes %s, want []", w.Code, out["nodes"])
 	}
 }

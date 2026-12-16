@@ -5,6 +5,9 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ## Unreleased
 
+### Fixes
+- A new panel with no nodes yet no longer shows a blank page after login.
+
 ## v0.4.8 - 2026-12-07
 
 ### New
