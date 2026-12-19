@@ -5,6 +5,8 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ## Unreleased
 
+## v0.4.10 - 2026-12-19
+
 ### New
 - The subscription page has a one-tap import for Clash Meta for Android. Android visitors no longer
   get "Clash Verge / mihomo" (a desktop client) offered as an Android app. If you had saved the
