@@ -424,3 +424,41 @@ func TestThemePreviewImagesAndFraming(t *testing.T) {
 		t.Fatalf("public page must not be frameable: %v", w.Header())
 	}
 }
+
+// A client added after the admin saved the client list shows up until they uncheck it.
+func TestThemeSettingsNewClients(t *testing.T) {
+	m := newTestMaster(t)
+	th, err := m.loadTheme("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(v any, id string) bool {
+		for _, x := range v.([]string) {
+			if x == id {
+				return true
+			}
+		}
+		return false
+	}
+	// Saved by v0.4.9 (no known list): cmfa is new, surge was unchecked on purpose.
+	setSetting(m.db, themeSettingsKey("default"), `{"clients":["singbox","mihomo"]}`)
+	got := m.themeSettings(th, nil)["clients"]
+	if !has(got, "cmfa") || has(got, "surge") {
+		t.Fatalf("legacy save: %v", got)
+	}
+	// Saved now with cmfa unchecked: it stays hidden.
+	out, err := validateThemeSettings(th, map[string]any{"clients": []any{"singbox"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{}
+	for _, c := range subClients {
+		ids = append(ids, c.ID)
+	}
+	out[knownClientsKey] = ids
+	b, _ := json.Marshal(out)
+	setSetting(m.db, themeSettingsKey("default"), string(b))
+	if got := m.themeSettings(th, nil)["clients"]; has(got, "cmfa") || !has(got, "singbox") {
+		t.Fatalf("current save: %v", got)
+	}
+}

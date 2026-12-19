@@ -7,7 +7,9 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ### New
 - The subscription page has a one-tap import for Clash Meta for Android. Android visitors no longer
-  get "Clash Verge / mihomo" (a desktop client) offered as an Android app.
+  get "Clash Verge / mihomo" (a desktop client) offered as an Android app. If you had saved the
+  theme's client list, the new client is shown too until you uncheck it; clients added in future
+  versions behave the same way.
 
 ### Fixes
 - Clash (mihomo) and sing-box clients now download routing rule lists through the proxy group

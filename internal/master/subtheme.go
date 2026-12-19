@@ -322,6 +322,35 @@ func (m *Master) listThemes() []*subTheme {
 
 func themeSettingsKey(id string) string { return "sub_theme_settings:" + id }
 
+// knownClientsKey records, inside saved settings, which built-in clients existed when the admin
+// last saved. A client added in a later version is then shown in a saved "$clients" list until
+// the admin unchecks it, instead of being hidden because the old list never named it.
+const knownClientsKey = "_known_clients"
+
+// legacyKnownClients are the clients of v0.4.9 and earlier, for settings saved before
+// knownClientsKey was recorded.
+var legacyKnownClients = []string{"singbox", "mihomo", "surge", "shadowrocket", "hiddify", "stash", "v2rayng", "nekobox"}
+
+// addNewClients extends a saved "$clients" selection with the clients that did not exist yet
+// when it was saved.
+func addNewClients(v any, known []string) any {
+	sel, ok := v.([]any)
+	if !ok {
+		return v
+	}
+	seen := map[string]bool{}
+	for _, k := range known {
+		seen[k] = true
+	}
+	out := append([]any{}, sel...)
+	for _, c := range subClients {
+		if !seen[c.ID] {
+			out = append(out, c.ID)
+		}
+	}
+	return out
+}
+
 func (m *Master) savedThemeSettings(id string) map[string]any {
 	out := map[string]any{}
 	if v, ok := getSetting(m.db, themeSettingsKey(id)); ok {
@@ -334,6 +363,15 @@ func (m *Master) savedThemeSettings(id string) map[string]any {
 // manifest upgrade that changed a type cannot hand the theme a wrong-typed value.
 func (m *Master) themeSettings(t *subTheme, override map[string]any) map[string]any {
 	saved := m.savedThemeSettings(t.ID)
+	known := legacyKnownClients
+	if k, ok := saved[knownClientsKey].([]any); ok {
+		known = nil
+		for _, id := range k {
+			if str, ok := id.(string); ok {
+				known = append(known, str)
+			}
+		}
+	}
 	for k, v := range override {
 		saved[k] = v
 	}
@@ -342,6 +380,11 @@ func (m *Master) themeSettings(t *subTheme, override map[string]any) map[string]
 	for _, s := range t.Settings {
 		if s.Type == "title" {
 			continue
+		}
+		if _, isOverride := override[s.Key]; !isOverride && s.Type == "multiselect" && string(s.Options) == `"$clients"` {
+			if v, ok := saved[s.Key]; ok {
+				saved[s.Key] = addNewClients(v, known)
+			}
 		}
 		if v, ok := saved[s.Key]; ok {
 			if cv, err := s.coerce(v, opts); err == nil {
@@ -890,6 +933,11 @@ func (m *Master) apiSaveSubThemeSettings(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 400, err.Error())
 		return
 	}
+	ids := make([]string, 0, len(subClients))
+	for _, c := range subClients {
+		ids = append(ids, c.ID)
+	}
+	out[knownClientsKey] = ids
 	b, _ := json.Marshal(out)
 	if len(b) > themeSettingsLimit {
 		writeErr(w, 400, "Settings are too large")
