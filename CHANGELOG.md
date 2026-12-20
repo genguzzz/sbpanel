@@ -5,6 +5,10 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ## Unreleased
 
+### Changes
+- Builds use Go 1.26.12 and newer Go networking libraries, which fix security issues in HTTP,
+  multipart form and international domain name handling.
+
 ## v0.4.10 - 2026-12-19
 
 ### New

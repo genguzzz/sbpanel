@@ -2,7 +2,7 @@ module sbpanel
 
 go 1.26.9
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/descope/virtualwebauthn v1.0.5
@@ -13,8 +13,8 @@ require (
 	github.com/sagernet/sing-tun v0.9.7-0.20261023115432-040db71fcd33
 	github.com/shirou/gopsutil/v4 v4.26.10
 	go.etcd.io/bbolt v1.5.0
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.62.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.62.0
