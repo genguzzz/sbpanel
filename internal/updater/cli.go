@@ -2,6 +2,7 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -99,6 +100,10 @@ func (c CLI) Run(ctx context.Context, say func(string, ...any)) (*Result, error)
 		var r Result
 		if readJSON(filepath.Join(dir, fResult), &r) == nil && r.Started == plan.Started {
 			return &r, nil
+		}
+		// no lock and no result: the helper is gone (Start already caught one that never ran)
+		if st := ReadStatus(dir, ""); !st.Running && st.Last != nil && st.Last.Started == plan.Started {
+			return nil, errors.New(st.Last.Error)
 		}
 	}
 	return nil, fmt.Errorf("no result after %s; see %s", wait, filepath.Join(dir, fLog))

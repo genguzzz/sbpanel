@@ -124,6 +124,10 @@ func locked(dir string, now time.Time) bool {
 	return err == nil && now.Sub(st.ModTime()) < lockFresh
 }
 
+// helperGrace: a plan with no lock and no result this long after it was written means the
+// helper never ran.
+const helperGrace = 2 * time.Minute
+
 // ReadStatus reports the last result and whether an upgrade is in flight.
 func ReadStatus(dir, target string) Status {
 	var s Status
@@ -137,7 +141,14 @@ func ReadStatus(dir, target string) Status {
 	}
 	if s.Plan != nil && (s.Last == nil || s.Last.Started != s.Plan.Started) {
 		// planned but no result yet: running unless the helper never got going
-		s.Running = locked(dir, time.Now()) || time.Since(time.Unix(s.Plan.Started, 0)) < 2*time.Minute
+		s.Running = locked(dir, time.Now()) || time.Since(time.Unix(s.Plan.Started, 0)) < helperGrace
+		if !s.Running {
+			// the helper never got going (or died without a word): that's a failed upgrade, not
+			// a quiet "nothing happened" with the old version still running
+			s.Last = &Result{State: StateFailed, From: s.Plan.From, To: s.Plan.To, Rollback: s.Plan.Rollback,
+				Started: s.Plan.Started, Finished: s.Plan.Started + int64(helperGrace/time.Second),
+				Error: "the upgrade helper never reported a result; see " + filepath.Join(dir, fLog) + " and the system journal"}
+		}
 	}
 	if target != "" {
 		_, err := os.Stat(target + ".prev")
@@ -264,12 +275,14 @@ func Start(p Plan, src string) error {
 	case "systemd":
 		// A transient unit runs as root outside our sandbox and outlives our restart.
 		unit := fmt.Sprintf("%s-upgrade-%d", p.Service, p.Started)
-		cmd := exec.Command("systemd-run", "--unit="+unit, "--description=sbpanel upgrade of "+p.Service,
-			helper, "upgrade-helper", "--dir", p.Dir)
+		cmd := exec.Command("systemd-run", systemdRunArgs(unit, p.Service, helper, p.Dir)...)
 		cmd.Stdout, cmd.Stderr = logf, logf
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("systemd-run: %w", err)
 		}
+		// systemd-run returns once the unit is queued: a helper systemd can't execute only
+		// shows up as a failed unit.
+		return waitLaunched(p, func() (bool, string) { return unitExited(unit) })
 	case "openrc":
 		// No sandbox under OpenRC; a new session keeps the helper alive when the service is restarted.
 		cmd := exec.Command(helper, "upgrade-helper", "--dir", p.Dir)
@@ -278,11 +291,33 @@ func Start(p Plan, src string) error {
 		if err := cmd.Start(); err != nil {
 			return err
 		}
-		cmd.Process.Release()
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }() // reaps it; the helper outlives us when we're restarted
+		var exitErr error
+		exited := false
+		return waitLaunched(p, func() (bool, string) {
+			if !exited {
+				select {
+				case exitErr = <-done:
+					exited = true
+				default:
+				}
+			}
+			if !exited {
+				return false, ""
+			}
+			why := "helper exited"
+			if exitErr != nil {
+				why += ": " + exitErr.Error()
+			}
+			if b, _ := os.ReadFile(filepath.Join(p.Dir, fLog)); len(b) > 0 {
+				why += "\n--- helper log ---\n" + strings.TrimSpace(string(b))
+			}
+			return true, why
+		})
 	default:
 		return ErrUnsupported
 	}
-	return nil
 }
 
 // Helper executes the plan in dir (the "upgrade-helper" subcommand of both binaries).
