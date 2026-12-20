@@ -118,6 +118,7 @@ export function UpdatesSettings() {
           {!d.supported ? (
             <Callout tone="warn">
               <div className="font-medium">{t.unsupported}</div>
+              {d.unsupported && <div className="mt-1 text-[13px] text-subtle">{d.unsupported}</div>}
               <div className="mt-1 text-[13px]">{d.container ? t.containerHint : t.unsupportedHint}</div>
               <CopyText text={d.container ? DOCKER_UPGRADE : INSTALL_UPGRADE} className="mt-2" />
             </Callout>

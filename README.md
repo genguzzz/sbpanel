@@ -69,6 +69,8 @@ curl -fsSL https://raw.githubusercontent.com/genguzzz/sbpanel/main/install.sh | 
 ```
 The installer prints the initial admin password. The web UI only listens on localhost by default; put nginx or Caddy with HTTPS in front of it. Nodes connect to the gRPC port (9443 by default), so open it in your firewall.
 
+Under systemd the panel runs as its own unprivileged user `sbmaster`, with its binary in `/var/lib/sbmaster/bin` (`/usr/local/bin/sbmaster` links to it), so it upgrades itself from the panel without root. A panel installed as root by an earlier version switches over when you run the `master` command above again (data is kept). Commands such as `sbmaster reset-admin` can still be run as root: they switch to the `sbmaster` user. On OpenRC, and for nodes, the services keep running as root.
+
 **Node**: copy the command from the panel (Nodes → Add node). It looks like this:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/genguzzz/sbpanel/main/install.sh | sh -s -- node \
@@ -88,6 +90,7 @@ From v0.4.0 on you can also upgrade from the panel (Settings → Updates) or on 
 sbmaster upgrade                 # latest release; --version vX.Y.Z, --rollback, --mirror URL
 sbnode upgrade
 ```
+A panel running as the `sbmaster` user upgrades from the panel or with `install.sh upgrade`; `sbmaster upgrade` points you there.
 
 **Admin account recovery**
 ```bash
@@ -128,7 +131,7 @@ The node enrolls on its first start (the token is single-use; later starts reuse
 
 **Compose**: [deploy/docker/compose.yml](deploy/docker/compose.yml) has both services (`docker compose up -d`; add `--profile node` for a node on the same host).
 
-**Upgrade**: restart the container (`docker restart sbmaster`, `docker compose restart`); it fetches the newest release and keeps the data in the volumes. To roll back or hold a version, set `SBP_VERSION=vX.Y.Z` and recreate the container. Settings → Updates shows this instead of its one-click upgrade. Upgrade the panel first, then the nodes.
+**Upgrade**: from the panel (Settings → Updates), for the panel and for nodes in containers, with the same health check and automatic rollback as elsewhere; or restart the container (`docker restart sbmaster`, `docker compose restart`), which fetches the newest release. Data stays in the volumes either way. A rollback in the panel is kept across restarts until you upgrade again there. To hold a version instead, set `SBP_VERSION=vX.Y.Z` and recreate the container (the panel's one-click upgrade is then off). One-click upgrades need an image pulled after v0.4.11 (`docker pull ghcr.io/genguzzz/sbpanel` and recreate the container once); with an older image, restarting is the upgrade. Upgrade the panel first, then the nodes.
 
 **Other commands** run inside the container, e.g. `docker exec -it sbmaster sbmaster reset-admin --user admin --password -`.
 

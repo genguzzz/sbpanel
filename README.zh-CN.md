@@ -69,6 +69,8 @@ curl -fsSL https://raw.githubusercontent.com/genguzzz/sbpanel/main/install.sh | 
 ```
 安装完成后会打印初始管理员密码。Web 默认只监听本机，请用 nginx 或 Caddy 反代并配置 HTTPS；节点通过 gRPC 端口（默认 9443）连接 master，需要在防火墙放行。
 
+在 systemd 下，面板以独立的非特权用户 `sbmaster` 运行，程序放在 `/var/lib/sbmaster/bin`（`/usr/local/bin/sbmaster` 是指向它的链接），因此不需要 root 也能在面板里自升级。旧版本以 root 安装的面板，再执行一次上面的 `master` 命令即可切换过来（数据保留）。`sbmaster reset-admin` 等命令仍可用 root 执行，它们会自动切换到 `sbmaster` 用户。OpenRC 下的面板和所有节点仍以 root 运行。
+
 **节点**：在面板「节点 → 添加节点」中复制命令，格式如下
 ```bash
 curl -fsSL https://raw.githubusercontent.com/genguzzz/sbpanel/main/install.sh | sh -s -- node \
@@ -88,6 +90,7 @@ GitHub 访问不畅时，可以加 `--mirror https://<你的 GitHub 代理>/` �
 sbmaster upgrade                 # 最新版本；可加 --version vX.Y.Z、--rollback、--mirror URL
 sbnode upgrade
 ```
+以 `sbmaster` 用户运行的面板请在面板里或用 `install.sh upgrade` 升级；执行 `sbmaster upgrade` 时会提示这一点。
 
 **找回管理员账号**
 ```bash
@@ -128,7 +131,7 @@ docker run -d --name sbnode --restart unless-stopped --network host --cap-add NE
 
 **Compose**：[deploy/docker/compose.yml](deploy/docker/compose.yml) 里有两个服务（`docker compose up -d`；同机再跑节点加 `--profile node`）。
 
-**升级**：重启容器即可（`docker restart sbmaster`、`docker compose restart`），会下载最新版本，数据保留在数据卷里。要回退或固定版本，设置 `SBP_VERSION=vX.Y.Z` 后重建容器。「设置 → 版本更新」会显示这条命令，而不是一键升级。先升级面板，再升级节点。
+**升级**：在面板「设置 → 版本更新」里一键升级面板和容器里的节点，同样带健康检查和失败自动回退；或者重启容器（`docker restart sbmaster`、`docker compose restart`），会下载最新版本。两种方式数据都保留在数据卷里。在面板里回退后，重启容器也会保持回退的版本，直到在面板里再次升级。要固定版本，设置 `SBP_VERSION=vX.Y.Z` 后重建容器（此时面板的一键升级关闭）。一键升级需要 v0.4.11 之后拉取的镜像（执行一次 `docker pull ghcr.io/genguzzz/sbpanel` 并重建容器）；旧镜像仍是重启即升级。先升级面板，再升级节点。
 
 **其他命令**在容器里执行，如 `docker exec -it sbmaster sbmaster reset-admin --user admin --password -`。
 

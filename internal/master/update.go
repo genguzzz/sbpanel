@@ -295,7 +295,7 @@ func (m *Master) updateState() updateOut {
 	out.Mirror = settingOr(m.db, "update_mirror", "")
 	if _, _, err := DetectService("sbmaster"); err != nil {
 		out.Unsupported = err.Error()
-		out.Container = errors.Is(err, updater.ErrContainer)
+		out.Container = errors.Is(err, updater.ErrContainer) || errors.Is(err, updater.ErrPinned)
 	} else {
 		out.Supported = true
 	}

@@ -138,7 +138,7 @@ func (a *Agent) upgrade(ctx context.Context, m *pb.Upgrade, send func(*pb.NodeMs
 		fail(to, err)
 		return
 	}
-	a.log.Printf("upgrade %s -> %s handed to the helper; sbnode restarts shortly", Version, to)
+	a.log.Printf("upgrade %s -> %s started; sbnode restarts shortly", Version, to)
 }
 
 func (a *Agent) fetchUpgrade(ctx context.Context, m *pb.Upgrade, dst string) (string, error) {
@@ -186,10 +186,12 @@ func or(a, b string) string {
 }
 
 // features advertised in Hello: "upgrade" (the panel can swap the binary) or "container"
-// (the node runs in a container; restarting it fetches the new release).
+// (an older sbpanel image, or one pinned with SBP_VERSION: restarting it fetches the release).
 func features() []string {
 	if updater.InContainer() {
-		return []string{"container"}
+		if _, _, err := DetectService("sbnode"); err != nil {
+			return []string{"container"}
+		}
 	}
 	return []string{"upgrade"}
 }

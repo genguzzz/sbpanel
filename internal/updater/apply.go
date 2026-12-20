@@ -44,7 +44,7 @@ const (
 var (
 	ErrBusy        = errors.New("an upgrade is already running")
 	ErrUnsupported = errors.New("not running as a systemd or OpenRC service; upgrade with install.sh")
-	ErrContainer   = errors.New("running in the sbpanel Docker image; upgrade by pulling a newer image tag and recreating the container")
+	ErrContainer   = errors.New("running in an older sbpanel Docker image: restart the container to upgrade (it fetches the newest release); pull the image again for upgrades from the panel")
 )
 
 // InContainer reports the sbpanel image (it sets SBP_CONTAINER=1). Its entrypoint fetches the
@@ -151,7 +151,11 @@ func MarkHealthy(dir, version string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(dir, fBoot), map[string]any{"version": version, "pid": os.Getpid(), "at": time.Now().Unix()})
+	if err := writeJSON(filepath.Join(dir, fBoot), map[string]any{"version": version, "pid": os.Getpid(), "at": time.Now().Unix()}); err != nil {
+		return err
+	}
+	selfHealthy(dir, version)
+	return nil
 }
 
 // Executable is the running binary with symlinks resolved.
@@ -166,7 +170,18 @@ func Executable() (string, error) {
 // Detect finds the service manager and the unit the current process runs as.
 func Detect(def string) (service, init string, err error) {
 	if InContainer() {
-		return "", "", ErrContainer
+		return detectContainer(def)
+	}
+	if st, e := os.Stat("/run/systemd/system"); e == nil && st.IsDir() && os.Geteuid() != 0 {
+		// not root: no helper outside the sandbox; swap the binary and let systemd restart us
+		b, e := os.ReadFile("/proc/self/cgroup")
+		if e != nil || unitFromCgroup(string(b)) == "" {
+			return "", "", fmt.Errorf("%w (this process isn't a systemd service)", ErrUnsupported)
+		}
+		if e := selfWritable(); e != nil {
+			return "", "", e
+		}
+		return unitFromCgroup(string(b)), InitSelf, nil
 	}
 	if st, e := os.Stat("/run/systemd/system"); e == nil && st.IsDir() {
 		if _, e := exec.LookPath("systemd-run"); e != nil {
@@ -213,6 +228,9 @@ func Start(p Plan, src string) error {
 	}
 	if p.Health == "" {
 		p.Health = HealthMarker
+	}
+	if p.Init == InitSelf {
+		return startSelf(p, src)
 	}
 	if err := privateDir(p.Dir, true); err != nil {
 		return err

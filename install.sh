@@ -7,6 +7,8 @@
 #
 # Commands:
 #   master   [--web 127.0.0.1:8080] [--grpc :9443] [--public-grpc host:9443] [--admin-password PW] [--tz Asia/Shanghai]
+#            under systemd the panel runs as its own user "sbmaster" (binary in /var/lib/sbmaster/bin) and
+#            upgrades itself from Settings → Updates; re-run "master" to switch an existing root panel over
 #   node     --master HOST:PORT --token TOKEN --ca-sha256 FP     (copy from the panel's 添加节点)
 #   upgrade  [master|node|all]     download the latest (or --version) release and restart
 #   uninstall [master|node|all] [--purge]    --purge also deletes data
@@ -157,9 +159,12 @@ download() {
 
 systemd_version() { systemctl --version 2>/dev/null | awk 'NR==1{print $2}'; }
 
-# write_unit NAME DESCRIPTION EXEC DATADIR [ENVFILE]
+# write_unit NAME DESCRIPTION EXEC DATADIR [ENVFILE] [USER]
+# With USER (systemd only) the service runs as that user with only CAP_NET_BIND_SERVICE.
 write_unit() {
-	name="$1"; desc="$2"; exec="$3"; data="$4"; envf="${5:-}"
+	name="$1"; desc="$2"; exec="$3"; data="$4"; envf="${5:-}"; user="${6:-}"
+	caps="CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW"
+	[ -n "$user" ] && caps="CAP_NET_BIND_SERVICE"
 	if [ "$INIT" = systemd ]; then
 		sv="$(systemd_version)"; sv="${sv:-0}"
 		if [ "$sv" -ge 232 ] 2>/dev/null; then
@@ -176,12 +181,16 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-${envf:+EnvironmentFile=-$envf}
+${user:+User=$user
+Group=$user
+}${envf:+EnvironmentFile=-$envf}
 ExecStart=$exec
 Restart=always
 RestartSec=3
+# 75: the service swapped its own binary (upgrade from the panel) and wants to be started again
+SuccessExitStatus=75
 LimitNOFILE=1048576
-AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=$caps
 NoNewPrivileges=true
 $hard
 
@@ -221,10 +230,71 @@ env_line() {
 	printf "%s='%s'\n" "$1" "$2"
 }
 
+M_USER=sbmaster
+M_DATA=/var/lib/sbmaster
+
+# ensure_user NAME HOME: a system account with no login
+ensure_user() {
+	id -u "$1" >/dev/null 2>&1 && return 0
+	nl="$(command -v nologin 2>/dev/null || echo /bin/false)"
+	if need useradd; then
+		useradd --system --home-dir "$2" --no-create-home --shell "$nl" --user-group "$1" 2>/dev/null ||
+			useradd -r -d "$2" -M -s "$nl" -U "$1"
+	elif need adduser; then
+		addgroup -S "$1" 2>/dev/null || true
+		adduser -S -D -H -h "$2" -s "$nl" -G "$1" "$1"
+	else
+		die "cannot create the $1 user (no useradd or adduser)"
+	fi
+}
+
+# selinux_bin DIR: let systemd execute binaries kept in DIR (default label there is var_lib_t)
+selinux_bin() {
+	need selinuxenabled && selinuxenabled || return 0
+	if need semanage; then
+		semanage fcontext -a -t bin_t "$1(/.*)?" 2>/dev/null || semanage fcontext -m -t bin_t "$1(/.*)?" 2>/dev/null || true
+		restorecon -R "$1" 2>/dev/null || true
+	else
+		chcon -R -t bin_t "$1" 2>/dev/null || warn "could not label $1 for SELinux; install policycoreutils-python-utils if the panel won't start"
+	fi
+}
+
+# master_bin: the binary the sbmaster service runs
+master_bin() { if [ -L "$BIN_DIR/sbmaster" ]; then readlink -f "$BIN_DIR/sbmaster"; else echo "$BIN_DIR/sbmaster"; fi; }
+
+# self_capable VERSION: releases from v0.4.11 can upgrade themselves without root
+self_capable() {
+	v="${1#v}"; v="${v%%-*}"
+	IFS=. read -r a b c <<EOF2
+$v
+EOF2
+	[ "${a:-0}" -gt 0 ] 2>/dev/null && return 0
+	[ "${b:-0}" -gt 4 ] 2>/dev/null && return 0
+	[ "${b:-0}" -eq 4 ] 2>/dev/null && [ "${c:-0}" -ge 11 ] 2>/dev/null
+}
+
 install_master() {
 	download
-	install -m 0755 "$PKG/sbmaster" "$BIN_DIR/sbmaster"
-	install -d -m 0700 /var/lib/sbmaster
+	if [ "$INIT" = systemd ] && ! self_capable "$SBP_VERSION"; then
+		warn "sbmaster $SBP_VERSION predates upgrades without root: installing it to run as root"
+	fi
+	if [ "$INIT" = systemd ] && self_capable "$SBP_VERSION"; then
+		# its own user, owning the directory its binary is in: it can upgrade itself without root
+		ensure_user "$M_USER" "$M_DATA"
+		if systemctl is-active --quiet sbmaster 2>/dev/null; then systemctl stop sbmaster; fi
+		install -d -m 0700 "$M_DATA"
+		install -d -m 0700 "$M_DATA/bin"
+		install -m 0755 "$PKG/sbmaster" "$M_DATA/bin/sbmaster"
+		chown -R "$M_USER:$M_USER" "$M_DATA"
+		selinux_bin "$M_DATA/bin"
+		[ -e "$BIN_DIR/sbmaster" ] && [ ! -L "$BIN_DIR/sbmaster" ] && rm -f "$BIN_DIR/sbmaster" "$BIN_DIR/sbmaster.prev"
+		ln -sfn "$M_DATA/bin/sbmaster" "$BIN_DIR/sbmaster"
+		run_user="$M_USER"
+	else
+		install -m 0755 "$PKG/sbmaster" "$BIN_DIR/sbmaster"
+		install -d -m 0700 "$M_DATA"
+		run_user=""
+	fi
 	if [ ! -f /etc/sbmaster.env ]; then
 		umask 077
 		{
@@ -236,7 +306,7 @@ install_master() {
 		} >"$TMP/sbmaster.env"
 		install -m 0600 "$TMP/sbmaster.env" /etc/sbmaster.env
 	fi
-	write_unit sbmaster "sbpanel master" "$BIN_DIR/sbmaster --data /var/lib/sbmaster" /var/lib/sbmaster /etc/sbmaster.env
+	write_unit sbmaster "sbpanel master" "$(master_bin) --data $M_DATA" "$M_DATA" /etc/sbmaster.env "$run_user"
 	sleep 2
 	# shellcheck disable=SC1091
 	w="$(. /etc/sbmaster.env 2>/dev/null; echo "${SBM_WEB:-$WEB}")"; g="$(. /etc/sbmaster.env 2>/dev/null; echo "${SBM_GRPC:-$GRPC}")"
@@ -270,7 +340,10 @@ upgrade() {
 	for n in sbmaster sbnode; do
 		case "$t:$n" in all:* | master:sbmaster | node:sbnode) ;; *) continue ;; esac
 		[ -x "$BIN_DIR/$n" ] || continue
-		install -m 0755 "$PKG/$n" "$BIN_DIR/$n.new" && mv -f "$BIN_DIR/$n.new" "$BIN_DIR/$n"
+		dst="$BIN_DIR/$n"
+		[ -L "$dst" ] && dst="$(readlink -f "$dst")"
+		owner="$(stat -c %u:%g "$(dirname "$dst")")"
+		install -m 0755 "$PKG/$n" "$dst.new" && chown "$owner" "$dst.new" && mv -f "$dst.new" "$dst"
 		svc restart "$n"
 		say "$n upgraded to $SBP_VERSION"
 	done
@@ -292,7 +365,7 @@ uninstall() {
 		rm -f "$BIN_DIR/$n"
 		if [ "$PURGE" = 1 ]; then
 			rm -rf "/var/lib/$n"
-			[ "$n" = sbmaster ] && rm -f /etc/sbmaster.env
+			[ "$n" = sbmaster ] && rm -f /etc/sbmaster.env && { userdel "$M_USER" 2>/dev/null || deluser "$M_USER" 2>/dev/null || true; }
 			say "$n removed with data"
 		else
 			say "$n removed (data kept in /var/lib/$n; use --purge to delete)"

@@ -1,7 +1,8 @@
 # sbpanel with Docker Compose (see "Docker" in the README).
 #   docker compose up -d                   panel only
 #   docker compose --profile node up -d    also a node on this host
-# Upgrade: docker compose restart (every start fetches the newest release; SBP_VERSION pins one)
+# Upgrade: from the panel (Settings → Updates), or docker compose restart (every start fetches the
+# newest release; SBP_VERSION pins one and turns off the panel's one-click upgrade)
 #
 # Host networking: the panel sees real client addresses (behind nginx / Caddy on this host and for
 # nodes connecting to it), and a node can listen on whatever ports the panel assigns.

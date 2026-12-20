@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -53,6 +55,9 @@ func main() {
 		}
 		fmt.Println("enrolled; start with: sbnode run --dir", *dir)
 	case "run":
+		if err := updater.Boot(filepath.Join(*dir, "upgrade"), node.Version); errors.Is(err, updater.ErrRestartNow) {
+			os.Exit(updater.ExitRestart)
+		}
 		a, err := node.NewAgent(node.Config{Dir: *dir})
 		if err != nil {
 			log.Fatal(err)
@@ -62,6 +67,7 @@ func main() {
 		if err := a.Run(ctx); err != nil {
 			log.Fatal(err)
 		}
+		updater.ExitIfRestart()
 	case "status":
 		s, err := node.Status(*dir)
 		if err != nil {

@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -65,6 +67,9 @@ func main() {
 	flag.Parse()
 	cfg.AdminPassword = os.Getenv("SBM_ADMIN_PASSWORD")
 	cfg.Web = web.FS()
+	if err := updater.Boot(filepath.Join(cfg.DataDir, "upgrade"), master.Version); errors.Is(err, updater.ErrRestartNow) {
+		os.Exit(updater.ExitRestart)
+	}
 	m, err := master.New(cfg)
 	if err != nil {
 		log.Fatal(err)
@@ -74,6 +79,7 @@ func main() {
 	if err := m.Run(ctx); err != nil {
 		log.Fatal(err)
 	}
+	updater.ExitIfRestart()
 }
 
 // sbmaster import-3xui --data DIR --node ID (--db x-ui.db | --json export.json) [--dry-run]
@@ -102,6 +108,7 @@ func import3xui(args []string) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	asDataOwner(*data)
 	m, err := master.New(master.Config{DataDir: *data})
 	if err != nil {
 		log.Fatal(err)
@@ -138,6 +145,7 @@ func resetAdmin(args []string) {
 	if len(*pw) < 8 {
 		log.Fatal("--password must be at least 8 characters")
 	}
+	asDataOwner(*data)
 	m, err := master.New(master.Config{DataDir: *data})
 	if err != nil {
 		log.Fatal(err)
@@ -176,5 +184,31 @@ func cliUpgrade(bin string, args []string) {
 	}
 	if r.State != updater.StateUpgraded {
 		os.Exit(1)
+	}
+}
+
+// asDataOwner: a command run as root against the data directory of a panel that runs as its
+// own user switches to that user first, so files it creates (the database's -wal and -shm)
+// stay writable by the service.
+func asDataOwner(dir string) {
+	if os.Geteuid() != 0 {
+		return
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || st.Uid == 0 {
+		return
+	}
+	if err := syscall.Setgroups(nil); err != nil {
+		log.Fatalf("drop supplementary groups: %v", err)
+	}
+	if err := syscall.Setgid(int(st.Gid)); err != nil {
+		log.Fatalf("switch to the data directory's group %d: %v", st.Gid, err)
+	}
+	if err := syscall.Setuid(int(st.Uid)); err != nil {
+		log.Fatalf("switch to the data directory's owner %d: %v", st.Uid, err)
 	}
 }

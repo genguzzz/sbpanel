@@ -5,6 +5,21 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ## Unreleased
 
+### New
+- Docker: the panel and nodes in containers upgrade (and roll back) from Settings → Updates with
+  one click, with the same health check and automatic rollback as installed ones. Pull the image
+  once (`docker pull ghcr.io/genguzzz/sbpanel`) and recreate the containers to get this; restarting
+  a container still upgrades it too. A rollback made in the panel is kept across container
+  restarts until you upgrade again there.
+
+### Changes
+- The panel no longer needs root: under systemd it runs as its own `sbmaster` user and still
+  upgrades itself from Settings → Updates. New installs set this up; run the install command
+  (`install.sh master`) again to switch an existing panel over, keeping its data. Upgrade the
+  panel to this version first. `sbmaster reset-admin` and `import-3xui` can still be run as root.
+  Nodes, and panels on OpenRC, keep running as root.
+- Settings → Updates says why a panel can't upgrade itself, instead of a generic message.
+
 ## v0.4.10 - 2026-12-19
 
 ### New

@@ -6,6 +6,11 @@
 # The binary comes from the GitHub release SBP_VERSION (vX.Y.Z or "latest"), optionally through
 # SBP_MIRROR (a download prefix such as https://ghproxy.example/). It is verified against the
 # release's checksums.txt and kept in <data>/bin, so a restart without network still works.
+# The entrypoint stays as the container's main process and supervises the service: when it exits
+# with 75 (an upgrade or rollback from the panel swapped its binary) it is started again as is,
+# without checking for a release (that happens when the container starts). A
+# rollback leaves <data>/bin/<name>.hold, a version kept instead of the latest until the next
+# upgrade from the panel.
 set -eu
 REPO="genguzzz/sbpanel"
 
@@ -59,6 +64,11 @@ fetch() {
 	mkdir -p "$bin"
 	have=""; [ -x "$bin/$name" ] && [ -f "$bin/$name.version" ] && have="$(cat "$bin/$name.version")"
 	want="${SBP_VERSION:-latest}"
+	if [ "$want" = latest ] && [ -s "$bin/$name.hold" ]; then
+		want="$(cat "$bin/$name.hold")"
+		valid_version "$want" || { rm -f "$bin/$name.hold"; want=latest; }
+		[ "$want" = latest ] || say "keeping $name $want (rolled back in the panel; upgrade there to follow the latest again)"
+	fi
 	if [ "$want" = latest ]; then
 		if ! want="$(latest)"; then
 			[ -n "$have" ] || die "cannot determine the latest release (set SBP_VERSION or SBP_MIRROR)"
@@ -91,13 +101,38 @@ fetch() {
 	say "$name ${have:-none} -> $want"
 }
 
+# supervise CMD...: run the service, passing on SIGTERM / SIGINT (docker stop). Exit status 75
+# means "start me again" (the panel swapped the binary): loop, re-checking the release first.
+# Anything else ends the container with that status, as an exec'd process would.
+export SBP_SUPERVISED=1
+child=""
+trap 'if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || true; fi' TERM INT
+supervise() {
+	"$@" &
+	child=$!
+	rc=0
+	wait "$child" || rc=$?
+	# a trapped signal interrupts wait; keep waiting for the service's own exit status
+	while kill -0 "$child" 2>/dev/null; do
+		rc=0
+		wait "$child" || rc=$?
+	done
+	child=""
+	return "$rc"
+}
+
 cmd="${1:-master}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
 master)
 	data="${SBM_DATA:-/var/lib/sbmaster}"
 	fetch sbmaster "$data"
-	exec "$data/bin/sbmaster" --data "$data" "$@"
+	while :; do
+		rc=0
+		supervise "$data/bin/sbmaster" --data "$data" "$@" || rc=$?
+		[ "$rc" = 75 ] || exit "$rc"
+		say "sbmaster swapped its binary (upgrade from the panel); starting it again"
+	done
 	;;
 node)
 	dir="${SBN_DIR:-/var/lib/sbnode}"
@@ -109,7 +144,12 @@ node)
 		chmod 700 "$dir"
 		"$dir/bin/sbnode" enroll --dir "$dir" --master "$SBN_MASTER" --token "$SBN_TOKEN" --ca-sha256 "$SBN_CA_SHA256"
 	fi
-	exec "$dir/bin/sbnode" run --dir "$dir" "$@"
+	while :; do
+		rc=0
+		supervise "$dir/bin/sbnode" run --dir "$dir" "$@" || rc=$?
+		[ "$rc" = 75 ] || exit "$rc"
+		say "sbnode swapped its binary (upgrade from the panel); starting it again"
+	done
 	;;
 *)
 	exec "$cmd" "$@"

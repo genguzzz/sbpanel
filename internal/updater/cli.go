@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -41,6 +42,12 @@ func (c CLI) Run(ctx context.Context, say func(string, ...any)) (*Result, error)
 	target, err := serviceBinary(initSys, service)
 	if err != nil {
 		return nil, err
+	}
+	if fi, err := os.Stat(filepath.Dir(target)); err == nil {
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid != 0 {
+			// installed for a service running as its own user: it swaps its binary itself
+			return nil, fmt.Errorf("%s runs as its own user (uid %d) and upgrades itself: use the panel (Settings → Updates) or install.sh upgrade", service, st.Uid)
+		}
 	}
 	from, err := binVersion(target)
 	if err != nil {
