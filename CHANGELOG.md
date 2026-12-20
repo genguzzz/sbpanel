@@ -5,6 +5,8 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ## Unreleased
 
+## v0.4.11 - 2026-12-20
+
 ### New
 - Docker: the panel and nodes in containers upgrade (and roll back) from Settings → Updates with
   one click, with the same health check and automatic rollback as installed ones. Pull the image
