@@ -92,6 +92,8 @@ sbnode upgrade
 ```
 A panel running as the `sbmaster` user upgrades from the panel or with `install.sh upgrade`; `sbmaster upgrade` points you there.
 
+On hosts with SELinux enforcing (AlmaLinux, Rocky, RHEL), machines on v0.4.10 or older can't start an upgrade from the panel or with `sbnode upgrade` / `sbmaster upgrade`: SELinux blocks the upgrade helper. Upgrade those once with `install.sh upgrade`; from v0.4.11 on, upgrades from the panel work there too.
+
 **Admin account recovery**
 ```bash
 sbmaster reset-admin --user admin --password -            # reads the new password from stdin

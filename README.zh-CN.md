@@ -92,6 +92,8 @@ sbnode upgrade
 ```
 以 `sbmaster` 用户运行的面板请在面板里或用 `install.sh upgrade` 升级；执行 `sbmaster upgrade` 时会提示这一点。
 
+开启了 SELinux（enforcing）的主机（AlmaLinux、Rocky、RHEL）上，v0.4.10 及更早的版本无法从面板或用 `sbnode upgrade` / `sbmaster upgrade` 发起升级：SELinux 会拦下升级助手。这类机器请先用 `install.sh upgrade` 升级一次；v0.4.11 起在这些主机上也能从面板升级。
+
 **找回管理员账号**
 ```bash
 sbmaster reset-admin --user admin --password -                  # 从标准输入读取新密码
