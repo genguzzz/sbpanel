@@ -5,6 +5,14 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ## Unreleased
 
+## v0.4.12 - 2026-12-20
+
+### Fixes
+- Security: newer DTLS and DHCP libraries in the bundled sing-box. The old DTLS library let a
+  peer bypass client authentication or impersonate the other side, and could be made to use
+  too much memory or CPU during handshakes; the old DHCP library could crash on a malformed
+  packet. Upgrade the panel and all nodes.
+
 ## v0.4.11 - 2026-12-20
 
 ### New
