@@ -19,6 +19,8 @@ from the release's section here (`tools/dist`); a tag without a section fails to
   panel to this version first. `sbmaster reset-admin` and `import-3xui` can still be run as root.
   Nodes, and panels on OpenRC, keep running as root.
 - Settings → Updates says why a panel can't upgrade itself, instead of a generic message.
+- Builds use Go 1.26.12 and newer Go networking libraries, which fix security issues in HTTP,
+  multipart form and international domain name handling.
 
 ### Fixes
 - Upgrades from the panel or with `sbnode upgrade` / `sbmaster upgrade` now work on AlmaLinux,
