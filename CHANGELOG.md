@@ -5,6 +5,13 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ## Unreleased
 
+### Fixes
+- Upgrades from the panel or with `sbnode upgrade` / `sbmaster upgrade` now work on AlmaLinux,
+  Rocky and RHEL hosts with SELinux enforcing. Before, SELinux stopped the upgrade before it
+  began: the node stayed on the old version while the panel reported nothing wrong, and
+  `sbnode upgrade` waited for minutes. An upgrade that can't start now fails right away, and both
+  the panel and the command show why.
+
 ## v0.4.10 - 2026-12-19
 
 ### New
