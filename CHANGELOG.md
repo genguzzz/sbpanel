@@ -5,6 +5,11 @@ from the release's section here (`tools/dist`); a tag without a section fails to
 
 ## Unreleased
 
+### New
+- Optional single sign-on: under Settings → Account & security the panel can be connected to an OpenID
+  Connect provider (Pocket ID, Authelia, Keycloak, …). It is off until you turn it on. Only an identity
+  that a signed-in admin has linked can sign in; password and passkey sign-in stay available.
+
 ## v0.4.12 - 2026-12-20
 
 ### Fixes

@@ -98,6 +98,7 @@ On hosts with SELinux enforcing (AlmaLinux, Rocky, RHEL), machines on v0.4.10 or
 ```bash
 sbmaster reset-admin --user admin --password -            # reads the new password from stdin
 sbmaster reset-admin --user alice --rename admin --password -   # also renames the account
+sbmaster sso --issuer https://id.example.com --client-id panel --secret -   # optional single sign-on (also under Settings); --off switches it off
 ```
 
 **Migrating from 3x-ui**

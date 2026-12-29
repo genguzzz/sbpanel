@@ -302,7 +302,6 @@ func (m *Master) apiAudit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// ResetAdmin sets a new password (creating the admin if needed) and clears 2FA and passkeys.
 // RenameAdmin changes an admin's username (keeps password and 2FA).
 func (m *Master) RenameAdmin(from, to string) error {
 	res, err := m.db.Exec(`UPDATE admins SET username=? WHERE username=?`, to, from)
@@ -312,10 +311,15 @@ func (m *Master) RenameAdmin(from, to string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("no admin named %q", from)
 	}
-	_, err = m.db.Exec(`UPDATE passkeys SET admin=? WHERE admin=?`, to, from)
+	if _, err = m.db.Exec(`UPDATE passkeys SET admin=? WHERE admin=?`, to, from); err != nil {
+		return err
+	}
+	_, err = m.db.Exec(`UPDATE sso_identities SET admin=? WHERE admin=?`, to, from)
 	return err
 }
 
+// ResetAdmin sets a new password (creating the admin if needed) and clears 2FA, passkeys and the
+// linked SSO identity.
 func (m *Master) ResetAdmin(user, password string) error {
 	h, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -326,6 +330,9 @@ func (m *Master) ResetAdmin(user, password string) error {
 	if err != nil {
 		return err
 	}
-	_, err = m.db.Exec(`DELETE FROM passkeys WHERE admin=?`, user)
+	if _, err = m.db.Exec(`DELETE FROM passkeys WHERE admin=?`, user); err != nil {
+		return err
+	}
+	_, err = m.db.Exec(`DELETE FROM sso_identities WHERE admin=?`, user)
 	return err
 }

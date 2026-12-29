@@ -29,6 +29,8 @@ export const SH = dict({
   // login
   tagline: 'sing-box proxy panel', username: 'Username', password: 'Password', totp: 'Two-factor code', totpHint: 'The 6-digit code from your authenticator app',
   signingIn: 'Signing in…', signIn: 'Sign in', or: 'or', passkeySignIn: 'Sign in with a passkey',
+  ssoSignIn: (n: string) => `Sign in with ${n || 'single sign-on'}`, ssoErr: 'Single sign-on failed; please try again', ssoErrUnlinked: 'This identity isn’t linked to an admin of the panel. Sign in another way and link it under Settings → Account & security.',
+  ssoErrExpired: 'The sign-in took too long or was started in another browser; please try again', ssoErrDenied: 'The sign-in was cancelled at the provider', ssoErrTaken: 'This identity is already linked to another admin', ssoErrBlocked: 'Too many failed sign-ins; try again later',
 }, {
   gObserve: '观测', gUsers: '用户', gNodes: '节点与内核', gSystem: '系统',
   overview: '概览', traffic: '流量分析', live: '实时连接', events: '事件与审计', users: '用户', groups: '分组', limits: '流量限额',
@@ -54,6 +56,8 @@ export const SH = dict({
   feedback: '问题反馈', feedbackTitle: '在 GitHub 上反馈问题或提建议', poweredBy: 'Powered by', sourceRepo: '在 GitHub 上查看源码',
   tagline: 'sing-box 代理管理面板', username: '用户名', password: '密码', totp: '两步验证码', totpHint: '验证器 App 中的 6 位数字',
   signingIn: '登录中…', signIn: '登录', or: '或', passkeySignIn: '使用通行密钥登录',
+  ssoSignIn: (n) => `使用${n ? ` ${n} ` : '统一登录'}${n ? '登录' : ''}`, ssoErr: '统一登录失败，请重试', ssoErrUnlinked: '该身份尚未绑定面板管理员。请先用其他方式登录，再到「设置 → 账户与安全」中绑定。',
+  ssoErrExpired: '登录超时，或并非在当前浏览器中发起，请重试', ssoErrDenied: '已在登录服务中取消登录', ssoErrTaken: '该身份已绑定其他管理员', ssoErrBlocked: '登录失败次数过多，请稍后再试',
 })
 
 /** Extra ⌘K search keywords per page, in the UI language (the English ids/keywords in App.tsx always match). */

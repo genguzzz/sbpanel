@@ -88,7 +88,7 @@ func TestRouteScopesComplete(t *testing.T) {
 	// every GET under /api that needs auth is readable with the read scope (except key management,
 	// backup and the admin's own sign-in credentials)
 	for p, s := range routeScopes {
-		if strings.HasPrefix(p, "GET /api/") && s != ScopeRead && s != scopeAny && p != "GET /api/tokens" && p != "GET /api/backup" && p != "GET /api/me/passkeys" {
+		if strings.HasPrefix(p, "GET /api/") && s != ScopeRead && s != scopeAny && p != "GET /api/tokens" && p != "GET /api/backup" && p != "GET /api/me/passkeys" && p != "GET /api/me/sso" && s != scopePublic {
 			t.Errorf("GET route %q requires %q, expected read", p, s)
 		}
 	}

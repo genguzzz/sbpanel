@@ -88,6 +88,7 @@ type Master struct {
 	upd       *updates // release checks and upgrades (update.go)
 
 	passkeyState passkeyCeremonies // begun passkey registrations / sign-ins (passkey.go)
+	sso          ssoProviders      // the OpenID Connect provider, when single sign-on is on (sso.go)
 }
 
 func New(cfg Config) (*Master, error) {

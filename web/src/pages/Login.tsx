@@ -1,6 +1,9 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Form } from 'react-aria-components'
 import { api, ApiError } from '../lib/api'
+import { useRoute } from '../lib/router'
+import { ssoMessage, startSSO, type SSOInfo } from '../lib/sso'
 import { isPasskeyCancel, passkeysSupported, signInWithPasskey } from '../lib/webauthn'
 import { Button, Field, LangSwitch } from '../ui/kit'
 import { useT } from '../i18n'
@@ -9,12 +12,26 @@ import { SH } from '../i18n/shell'
 export function Login({ onDone }: { onDone: () => void }) {
   const [username, setUsername] = useState('admin')
   const [password, setPassword] = useState('')
-  const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [needCode, setNeedCode] = useState(false)
   const [code, setCode] = useState('')
   const [passkeyBusy, setPasskeyBusy] = useState(false)
   const t = useT(SH)
+  // single sign-on shows up only when the panel has it switched on; `sso` in the address is its answer
+  const failed = useRoute().params.get('sso')
+  const [err, setErr] = useState(() => (failed ? ssoMessage(t, failed) : ''))
+  const [ssoBusy, setSsoBusy] = useState(false)
+  const sso = useQuery({ queryKey: ['sso-info'], queryFn: () => api<SSOInfo>('/auth/sso'), staleTime: Infinity, retry: false })
+  const withSSO = async () => {
+    setSsoBusy(true)
+    setErr('')
+    try {
+      await startSSO('/auth/sso/begin') // leaves the page
+    } catch (e) {
+      setErr((e as Error).message)
+      setSsoBusy(false)
+    }
+  }
   const passkey = async () => {
     setPasskeyBusy(true)
     setErr('')
@@ -62,10 +79,11 @@ export function Login({ onDone }: { onDone: () => void }) {
           {needCode && <Field label={t.totp} value={code} onChange={setCode} autoComplete="one-time-code" autoFocus description={t.totpHint} />}
           {err && <div className="rounded-[10px] bg-bad/10 px-3 py-2 text-[13px] text-bad">{err}</div>}
           <Button type="submit" variant="primary" isPending={busy} className="mt-1 h-10">{busy ? t.signingIn : t.signIn}</Button>
-          {passkeysSupported() && (
+          {(passkeysSupported() || sso.data?.enabled) && (
             <>
               <div className="flex items-center gap-3 text-[12px] text-subtle"><span className="h-px flex-1 bg-hl-med" />{t.or}<span className="h-px flex-1 bg-hl-med" /></div>
-              <Button isPending={passkeyBusy} isDisabled={busy} onPress={passkey} className="h-10">{t.passkeySignIn}</Button>
+              {sso.data?.enabled && <Button isPending={ssoBusy} isDisabled={busy} onPress={withSSO} className="h-10">{t.ssoSignIn(sso.data.name)}</Button>}
+              {passkeysSupported() && <Button isPending={passkeyBusy} isDisabled={busy} onPress={passkey} className="h-10">{t.passkeySignIn}</Button>}
             </>
           )}
         </div>

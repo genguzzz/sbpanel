@@ -33,6 +33,15 @@ var routeScopes = map[string]string{
 	"POST /api/auth/passkey/begin":          scopePublic,
 	"POST /api/auth/passkey/finish":         scopePublic,
 
+	// single sign-on (sso.go); its settings decide who can sign in, so no API key may change them
+	"GET /api/me/sso":            scopeSession,
+	"PUT /api/me/sso":            scopeSession,
+	"POST /api/me/sso/link":      scopeSession,
+	"DELETE /api/me/sso/link":    scopeSession,
+	"GET /api/auth/sso":          scopePublic,
+	"POST /api/auth/sso/begin":   scopePublic,
+	"GET /api/auth/sso/callback": scopePublic,
+
 	// API key management
 	"GET /api/tokens":         ScopeAdmin,
 	"POST /api/tokens":        ScopeAdmin,

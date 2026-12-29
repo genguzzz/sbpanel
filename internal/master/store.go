@@ -208,6 +208,10 @@ var migrations = []string{
 	// v17: caps on a user's open connections (per node): overall and per traffic limit
 	`ALTER TABLE users ADD COLUMN conn_limit INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE traffic_rules ADD COLUMN conn_limit INTEGER NOT NULL DEFAULT 0`,
+	// v18: admins' identities at the single sign-on provider (sso.go), one per admin
+	`CREATE TABLE sso_identities(issuer TEXT NOT NULL, subject TEXT NOT NULL, admin TEXT NOT NULL UNIQUE,
+	  name TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL DEFAULT 0,
+	  PRIMARY KEY(issuer, subject))`,
 }
 
 func migrate(db *sql.DB) error {

@@ -10,6 +10,7 @@ import { Badge, Button, Callout, Card, Checkbox, Confirm, CopyText, Field, IconB
 import { AppearanceSettings } from './settings/Appearance'
 import { ApiAgents } from './settings/ApiAgents'
 import { ApiDocs } from './settings/ApiDocs'
+import { SSO } from './settings/SSO'
 import { NodeCoreSettings } from './settings/NodeCore'
 import { UpdatesSettings } from './settings/Updates'
 import { tr, useT } from '../i18n'
@@ -329,6 +330,7 @@ function Account() {
         <Field label={t.confirmPw} type="password" value={disablePw} onChange={setDisablePw} autoFocus />
       </ModalDialog>
       <Passkeys />
+      <SSO />
     </div>
   )
 }

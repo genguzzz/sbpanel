@@ -44,19 +44,23 @@ func (m *Master) sign(payload string) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// credGen fingerprints an admin's password hash, TOTP secret and passkeys. Sessions carry it,
-// so changing the password or two-factor setup, adding or removing a passkey (or renaming /
-// deleting the admin) ends every existing session.
+// credGen fingerprints an admin's password hash, TOTP secret, passkeys and linked SSO identity.
+// Sessions carry it, so changing the password or two-factor setup, adding or removing a passkey
+// or an identity (or renaming / deleting the admin) ends every existing session.
 func (m *Master) credGen(user string) (string, bool) {
-	var hash, totp, keys string
+	var hash, totp, keys, sso string
 	if m.db.QueryRow(`SELECT pass_hash, totp_secret,
-		(SELECT COALESCE(group_concat(id, ','), '') FROM (SELECT id FROM passkeys WHERE admin=? ORDER BY id))
-		FROM admins WHERE username=?`, user, user).Scan(&hash, &totp, &keys) != nil {
+		(SELECT COALESCE(group_concat(id, ','), '') FROM (SELECT id FROM passkeys WHERE admin=? ORDER BY id)),
+		(SELECT COALESCE(MAX(issuer || ' ' || subject), '') FROM sso_identities WHERE admin=?)
+		FROM admins WHERE username=?`, user, user, user).Scan(&hash, &totp, &keys, &sso) != nil {
 		return "", false
 	}
 	fp := hash + "\x00" + totp
 	if keys != "" {
 		fp += "\x00" + keys // admins without passkeys keep the fingerprint they had before
+	}
+	if sso != "" {
+		fp += "\x00sso\x00" + sso
 	}
 	sum := sha256.Sum256([]byte(fp))
 	return hex.EncodeToString(sum[:8]), true
@@ -122,6 +126,13 @@ func (m *Master) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/me/passkeys/{id}", a(m.apiDeletePasskey))
 	mux.HandleFunc("POST /api/auth/passkey/begin", m.apiPasskeyLoginBegin)
 	mux.HandleFunc("POST /api/auth/passkey/finish", m.apiPasskeyLoginFinish)
+	mux.HandleFunc("GET /api/me/sso", a(m.apiSSO))
+	mux.HandleFunc("PUT /api/me/sso", a(m.apiSaveSSO))
+	mux.HandleFunc("POST /api/me/sso/link", a(m.apiSSOLink))
+	mux.HandleFunc("DELETE /api/me/sso/link", a(m.apiSSOUnlink))
+	mux.HandleFunc("GET /api/auth/sso", m.apiSSOInfo)
+	mux.HandleFunc("POST /api/auth/sso/begin", m.apiSSOBegin)
+	mux.HandleFunc("GET /api/auth/sso/callback", m.apiSSOCallback)
 	mux.HandleFunc("GET /api/tokens", a(m.apiTokens))
 	mux.HandleFunc("POST /api/tokens", a(m.apiCreateToken))
 	mux.HandleFunc("DELETE /api/tokens/{id}", a(m.apiDeleteToken))
@@ -347,15 +358,19 @@ func (m *Master) apiLogin(w http.ResponseWriter, r *http.Request) {
 	m.completeLogin(w, r, req.Username, "login")
 }
 
-// completeLogin signs in an admin who passed every check (password + TOTP, or a passkey):
-// clears the IP's failure count, audits action, and sets the session cookie.
+// completeLogin signs in an admin who passed every check (password + TOTP, or a passkey).
 func (m *Master) completeLogin(w http.ResponseWriter, r *http.Request, user, action string) {
+	m.signIn(w, r, user, action)
+	writeJSON(w, 200, map[string]string{"username": user})
+}
+
+// signIn clears the IP's failure count, audits action, and sets the session cookie.
+func (m *Master) signIn(w http.ResponseWriter, r *http.Request, user, action string) {
 	ip := clientIP(r)
 	m.logins.ok(ip)
 	m.db.Exec(`INSERT INTO audit_log(ts, admin, action, target, ip) VALUES(?,?,?,?,?)`, now(), user, action, "", ip)
 	setSetting(m.db, "admin_lang", reqLang(r)) // notifications follow the admin's UI language
 	m.setSession(w, r, user)
-	writeJSON(w, 200, map[string]string{"username": user})
 }
 
 func (m *Master) setSession(w http.ResponseWriter, r *http.Request, user string) {

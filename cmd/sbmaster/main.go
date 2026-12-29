@@ -58,6 +58,10 @@ func main() {
 		resetAdmin(os.Args[2:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "sso" {
+		setupSSO(os.Args[2:])
+		return
+	}
 	var cfg master.Config
 	flag.StringVar(&cfg.DataDir, "data", env("SBM_DATA", "/var/lib/sbmaster"), "data directory")
 	flag.StringVar(&cfg.WebListen, "web", env("SBM_WEB", "127.0.0.1:8080"), "web/API listen address")
@@ -159,7 +163,49 @@ func resetAdmin(args []string) {
 	if err := m.ResetAdmin(*user, *pw); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("password reset, 2FA and passkeys cleared for", *user)
+	fmt.Println("password reset, 2FA, passkeys and the linked SSO identity cleared for", *user)
+}
+
+// sbmaster sso --issuer URL --client-id ID [--secret -] [--name NAME] [--user ADMIN --subject SUB] | --off
+// switches optional single sign-on on or off; --subject links that identity to the admin.
+func setupSSO(args []string) {
+	fs := flag.NewFlagSet("sso", flag.ExitOnError)
+	data := fs.String("data", env("SBM_DATA", "/var/lib/sbmaster"), "sbmaster data directory")
+	issuer := fs.String("issuer", "", "issuer URL of the OpenID Connect provider")
+	client := fs.String("client-id", "", "client ID")
+	secret := fs.String("secret", "", "- reads the client secret from stdin; leave out for a public client")
+	name := fs.String("name", "", "name on the sign-in button")
+	user := fs.String("user", "admin", "admin username the identity is linked to")
+	subject := fs.String("subject", "", "subject (sub) of the identity to link")
+	off := fs.Bool("off", false, "switch single sign-on off")
+	fs.Parse(args)
+	if !*off && *issuer == "" || *secret != "" && *secret != "-" {
+		log.Fatal("usage: sbmaster sso --issuer URL --client-id ID [--secret -] [--name NAME] [--user ADMIN --subject SUB] | --off")
+	}
+	key := ""
+	if *secret == "-" {
+		b, err := io.ReadAll(io.LimitReader(os.Stdin, 4096))
+		if err != nil {
+			log.Fatal(err)
+		}
+		key = strings.TrimSpace(string(b))
+	}
+	if *off {
+		*issuer = ""
+	}
+	asDataOwner(*data)
+	m, err := master.New(master.Config{DataDir: *data})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := m.SetupSSO(*issuer, *client, key, *name, *user, *subject); err != nil {
+		log.Fatal(err)
+	}
+	if *off {
+		fmt.Println("single sign-on is off")
+	} else {
+		fmt.Println("single sign-on is on; register <panel address>/api/auth/sso/callback at the provider")
+	}
 }
 
 // sbmaster upgrade [--version vX.Y.Z] [--rollback] [--mirror URL]: upgrade the installed service

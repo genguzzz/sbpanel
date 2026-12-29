@@ -397,4 +397,12 @@ var zhCatalog = map[string]string{
 	"Passkey sign-in failed":                                                             "通行密钥登录失败",
 	"Passkey not found":                                                                  "通行密钥不存在",
 	"This passkey is already registered":                                                 "该通行密钥已添加过",
+
+	// single sign-on (sso.go)
+	"Single sign-on is not enabled":                                    "未启用统一登录",
+	"The issuer must be a URL such as https://id.example.com":          "签发者需为 URL，例如 https://id.example.com",
+	"The issuer must use https":                                        "签发者必须使用 https",
+	"Enter the issuer and the client ID to turn on single sign-on":     "启用统一登录前请填写签发者和客户端 ID",
+	"Can't read the provider's configuration: %s":                      "无法读取登录服务的配置：%s",
+	"The sign-in service can't be reached; use another way to sign in": "无法连接登录服务，请使用其他方式登录",
 }
